@@ -1,0 +1,10 @@
+﻿HeadID,Field,SourceValue,MigrationValue,Reason
+WIL|2024|DYNAPOWER||FORGED CB|IRON,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR|||FAIRWAY,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR|||HYBRID,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR|||IRON,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR||LS|DRIVER,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR||MAX PLUS|DRIVER,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR||MAX|DRIVER,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|DYNAPWR||MAX|IRON,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"
+WIL|2025|STAFF XB|||IRON,DataCompletenessScore,Y,,"Invalid numeric score in source; blanked for migration, requires review"

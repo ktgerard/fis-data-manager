@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#17324d" />
+  <title>FIS Data Manager</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header>
+  <div>
+    <h1>FIS Data Manager</h1>
+    <p>Phase 2C · HeadDB + ClubSpecsDB</p>
+  </div>
+  <div id="authState" class="auth-state">Not connected</div>
+</header>
+
+<main>
+  <section id="setupPanel" class="panel setup-panel">
+    <h2>Connection</h2>
+    <p id="configStatus">Checking Supabase configuration…</p>
+    <div class="auth-grid">
+      <label>Email<input id="email" type="email" autocomplete="username" /></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" /></label>
+      <button id="signInBtn" type="button">Sign in</button>
+      <button id="signOutBtn" type="button" class="secondary">Sign out</button>
+    </div>
+  </section>
+
+  <nav class="tabs" aria-label="Data manager sections">
+    <button class="tab active" data-tab="heads">Heads</button>
+    <button class="tab" data-tab="specs">Club Specs</button>
+    <button class="tab" data-tab="import">CSV Import</button>
+    <button class="tab" data-tab="backup">Backup / Export</button>
+  </nav>
+
+  <section id="heads" class="tab-panel active">
+    <div class="toolbar">
+      <input id="headSearch" type="search" placeholder="Search HeadID, OEM, model, variant…" />
+      <select id="headClubType"><option value="">All club types</option></select>
+      <select id="headStatus"><option value="">All statuses</option><option value="1">Current</option><option value="0">Historical / inactive</option></select>
+      <button id="headSearchBtn">Search</button>
+      <button id="newHeadBtn">Add head</button>
+    </div>
+    <div id="headSummary" class="summary"></div>
+    <div class="table-wrap"><table id="headTable"></table></div>
+    <div class="pager"><button id="headPrev">Previous</button><span id="headPage"></span><button id="headNext">Next</button></div>
+  </section>
+
+  <section id="specs" class="tab-panel">
+    <div class="toolbar">
+      <input id="specSearch" type="search" placeholder="Search SpecID, HeadID or club…" />
+      <input id="specHeadFilter" type="text" placeholder="Exact HeadID (optional)" />
+      <button id="specSearchBtn">Search</button>
+      <button id="newSpecBtn">Add spec</button>
+    </div>
+    <div id="specSummary" class="summary"></div>
+    <div class="table-wrap"><table id="specTable"></table></div>
+    <div class="pager"><button id="specPrev">Previous</button><span id="specPage"></span><button id="specNext">Next</button></div>
+  </section>
+
+  <section id="import" class="tab-panel">
+    <div class="panel">
+      <h2>CSV bulk import</h2>
+      <p>Choose a HeadDB or ClubSpecsDB CSV. Nothing is written until validation completes and you press Commit.</p>
+      <div class="import-grid">
+        <label>CSV file<input id="csvFile" type="file" accept=".csv,text/csv" /></label>
+        <label>Commit mode<select id="importMode"><option value="insert">Insert new records only</option><option value="upsert">Upsert by ID</option></select></label>
+        <button id="validateImportBtn">Validate & preview</button>
+        <button id="commitImportBtn" disabled>Commit valid import</button>
+      </div>
+      <div id="importSummary" class="summary"></div>
+      <div id="importErrors" class="errors"></div>
+      <div class="table-wrap"><table id="importPreview"></table></div>
+    </div>
+  </section>
+
+  <section id="backup" class="tab-panel">
+    <div class="panel">
+      <h2>Backup / export</h2>
+      <p>Exports are generated from the database, not from the browser's current filtered page.</p>
+      <div class="backup-actions">
+        <button id="exportHeadsBtn">Export HeadDB CSV</button>
+        <button id="exportSpecsBtn">Export ClubSpecsDB CSV</button>
+        <button id="fullBackupBtn">Export full FIS JSON backup</button>
+      </div>
+      <div id="backupStatus" class="summary"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="editDialog">
+  <form method="dialog" id="editForm">
+    <div class="dialog-head"><h2 id="dialogTitle"></h2><button value="cancel" class="icon-btn" aria-label="Close">×</button></div>
+    <div id="formFields" class="form-grid"></div>
+    <div id="formErrors" class="errors"></div>
+    <div class="dialog-actions">
+      <button value="cancel" class="secondary">Cancel</button>
+      <button id="saveRecordBtn" value="default" type="button">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

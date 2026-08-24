@@ -1,0 +1,304 @@
+'use strict';
+
+const HEAD_FIELDS = [
+  'HeadID','OEM','OEMCode','Model','ModelCode','Variant','VariantCode','ReleaseYear','EndYear','CurrentFlag','RecordStatus','ClubType','ModelCategory','Gender','Dexterity','Construction','FaceTech','CoreTech','HoselType','HoselSizeDefault','AdapterFamily','BendRisk','BendNotes','LoftStructure','LaunchProfile','SpinProfile','ForgivenessLevel','OffsetProfile','ToplineProfile','SoleProfile','TargetPlayer','SourceStatus','Notes','SpecMatrixCompleteFlag','DataCompletenessScore','ReferenceTier','VisibleByDefaultFlag','IdentificationConfidence','HistoricalSourceRowCount','HoselEvidenceStatus'
+];
+const SPEC_FIELDS = ['SpecID','HeadID','Club','ClubSort','GrindSort','Loft','Lie','Length','SwingWeight','Bounce','Offset','HoselSize','Dexterity','ShaftLengthRaw','SourceStatus','Notes','SpecMatrixCompleteFlag','DataCompletenessScore'];
+const REQUIRED = {HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club']};
+const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','GrindSort','Loft','Lie','Length','Bounce','HoselSize','HoselSizeDefault']);
+const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount']);
+const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes']);
+const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
+const PAGE_SIZE = 100;
+
+let db = null;
+let session = null;
+let editState = null;
+let importState = null;
+const pages = {HeadDB:0,ClubSpecsDB:0};
+
+const $ = id => document.getElementById(id);
+
+function configured(){
+  const c=window.FIS_CONFIG||{};
+  return c.supabaseUrl && c.supabasePublishableKey && !c.supabaseUrl.includes('YOUR_PROJECT') && !c.supabasePublishableKey.includes('YOUR_');
+}
+
+function initializeClient(){
+  if(!configured()){
+    $('configStatus').textContent='Not configured. Copy your Supabase Project URL and Publishable Key into config.js.';
+    return;
+  }
+  db = window.supabase.createClient(window.FIS_CONFIG.supabaseUrl, window.FIS_CONFIG.supabasePublishableKey, {auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  $('configStatus').textContent='Supabase configured. Sign in with the administrator account.';
+  db.auth.getSession().then(({data})=>setSession(data.session));
+  db.auth.onAuthStateChange((_event,newSession)=>setSession(newSession));
+}
+
+function setSession(s){
+  session=s;
+  $('authState').textContent=s ? `Signed in: ${s.user.email||s.user.id}` : 'Signed out';
+  $('signInBtn').disabled=!!s;
+  $('signOutBtn').disabled=!s;
+  document.querySelectorAll('main .tab-panel button, .toolbar input, .toolbar select').forEach(el=>{ if(!el.classList.contains('tab')) el.disabled=!s; });
+  document.querySelectorAll('.tab').forEach(el=>el.disabled=false);
+  if(s){loadHeads();loadSpecs();}
+}
+
+async function signIn(){
+  if(!db) return alert('Configure config.js first.');
+  const email=$('email').value.trim(), password=$('password').value;
+  const {error}=await db.auth.signInWithPassword({email,password});
+  if(error) alert(error.message);
+}
+async function signOut(){ if(db) await db.auth.signOut(); }
+
+function escapeLike(s){return s.replace(/[,%()]/g,' ').trim();}
+
+async function loadHeads(){
+  if(!session) return;
+  const p=pages.HeadDB, from=p*PAGE_SIZE, to=from+PAGE_SIZE-1;
+  let q=db.from('HeadDB').select('*',{count:'exact'}).order('OEM').order('ReleaseYear',{ascending:false}).order('Model').range(from,to);
+  const search=escapeLike($('headSearch').value||'');
+  if(search) q=q.or(`HeadID.ilike.%${search}%,OEM.ilike.%${search}%,Model.ilike.%${search}%,Variant.ilike.%${search}%`);
+  if($('headClubType').value) q=q.eq('ClubType',$('headClubType').value);
+  if($('headStatus').value!=='') q=q.eq('CurrentFlag',Number($('headStatus').value));
+  const {data,error,count}=await q;
+  if(error) return showError('headSummary',error);
+  renderTable('headTable',data||[],['HeadID','OEM','Model','Variant','ReleaseYear','ClubType','HoselSizeDefault','CurrentFlag','RecordStatus'], 'HeadDB');
+  $('headSummary').textContent=`${count??0} matching head records`;
+  $('headPage').textContent=`Page ${p+1} of ${Math.max(1,Math.ceil((count||0)/PAGE_SIZE))}`;
+  $('headPrev').disabled=p===0; $('headNext').disabled=to+1 >= (count||0);
+}
+
+async function loadSpecs(){
+  if(!session) return;
+  const p=pages.ClubSpecsDB, from=p*PAGE_SIZE, to=from+PAGE_SIZE-1;
+  let q=db.from('ClubSpecsDB').select('*',{count:'exact'}).order('HeadID').order('ClubSort').order('GrindSort').range(from,to);
+  const exact=$('specHeadFilter').value.trim();
+  const search=escapeLike($('specSearch').value||'');
+  if(exact) q=q.eq('HeadID',exact);
+  if(search) q=q.or(`SpecID.ilike.%${search}%,HeadID.ilike.%${search}%,Club.ilike.%${search}%`);
+  const {data,error,count}=await q;
+  if(error) return showError('specSummary',error);
+  renderTable('specTable',data||[],['SpecID','HeadID','Club','Loft','Lie','Length','SwingWeight','Bounce','HoselSize','Dexterity'], 'ClubSpecsDB');
+  $('specSummary').textContent=`${count??0} matching specification records`;
+  $('specPage').textContent=`Page ${p+1} of ${Math.max(1,Math.ceil((count||0)/PAGE_SIZE))}`;
+  $('specPrev').disabled=p===0; $('specNext').disabled=to+1 >= (count||0);
+}
+
+function renderTable(id,rows,cols,table){
+  const el=$(id); el.innerHTML='';
+  const thead=document.createElement('thead'), tr=document.createElement('tr');
+  [...cols,'Actions'].forEach(c=>{const th=document.createElement('th');th.textContent=c;tr.appendChild(th)}); thead.appendChild(tr);el.appendChild(thead);
+  const tb=document.createElement('tbody');
+  rows.forEach(row=>{
+    const r=document.createElement('tr');
+    cols.forEach(c=>{const td=document.createElement('td');td.textContent=formatValue(c,row[c]);r.appendChild(td)});
+    const td=document.createElement('td'), a=document.createElement('div');a.className='actions';
+    const edit=document.createElement('button');edit.textContent='Edit';edit.onclick=()=>openEditor(table,row,false);a.appendChild(edit);
+    if(table==='HeadDB'){
+      const specs=document.createElement('button'); specs.textContent='Specs'; specs.className='secondary'; specs.onclick=()=>openSpecsFor(row.HeadID); a.appendChild(specs);
+      if(Number(row.CurrentFlag)!==0){const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateHead(row);a.appendChild(deact);}
+    }
+    td.appendChild(a);r.appendChild(td);tb.appendChild(r);
+  }); el.appendChild(tb);
+}
+function formatValue(field,v){ if(v==null) return ''; if((field==='HoselSize'||field==='HoselSizeDefault') && v!=='') return Number(v).toFixed(3); return String(v); }
+
+function openSpecsFor(headId){
+  document.querySelector('[data-tab="specs"]').click(); $('specHeadFilter').value=headId; pages.ClubSpecsDB=0; loadSpecs();
+}
+
+function fieldInput(field,value,isNew){
+  const label=document.createElement('label'); label.textContent=field;
+  let input;
+  if(field==='ClubType'){
+    input=document.createElement('select'); input.append(new Option('','')); CLUB_TYPES.forEach(x=>input.append(new Option(x,x)));
+  } else if(field==='CurrentFlag'){
+    input=document.createElement('select'); input.append(new Option('1 - Current','1'),new Option('0 - Historical / inactive','0'));
+  } else if(field==='SpecMatrixCompleteFlag'){
+    input=document.createElement('select'); input.append(new Option('',''),new Option('Y','Y'),new Option('N','N'));
+  } else if(field==='HoselSize'||field==='HoselSizeDefault'){
+    input=document.createElement('select'); input.append(new Option('','')); ['0.335','0.350','0.355','0.370'].forEach(x=>input.append(new Option(x,x)));
+  } else if(MULTILINE.has(field)) { input=document.createElement('textarea'); label.classList.add('wide'); }
+  else { input=document.createElement('input'); input.type=NUMERIC.has(field)?'number':'text'; if(NUMERIC.has(field)) input.step=INTEGER.has(field)?'1':'0.001'; }
+  input.name=field; input.value=value??'';
+  if(!isNew && (field==='HeadID'||field==='SpecID')){input.disabled=true;input.title='IDs are immutable after creation';}
+  label.appendChild(input); return label;
+}
+
+function openEditor(table,row={},isNew=false){
+  editState={table,row,isNew}; const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;
+  $('dialogTitle').textContent=`${isNew?'Add':'Edit'} ${table}`; $('formFields').innerHTML=''; $('formErrors').textContent='';
+  fields.forEach(f=>$('formFields').appendChild(fieldInput(f,row[f],isNew)));
+  if(isNew && table==='HeadDB'){
+    $('formFields').querySelector('[name="CurrentFlag"]').value='1';
+    $('formFields').querySelector('[name="RecordStatus"]').value='Active';
+  }
+  $('editDialog').showModal();
+}
+
+function normalizeRecord(table,raw){
+  const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS; const out={};
+  fields.forEach(f=>{
+    let v=raw[f]; if(typeof v==='string') v=v.trim(); if(v==='') v=null;
+    if(v!==null && NUMERIC.has(f)){const n=Number(v); v=Number.isFinite(n)?n:v;}
+    out[f]=v;
+  }); return out;
+}
+
+function collectForm(){
+  const fields=editState.table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS, raw={...editState.row};
+  fields.forEach(f=>{const el=$('formFields').querySelector(`[name="${CSS.escape(f)}"]`); if(el&&!el.disabled) raw[f]=el.value;});
+  return normalizeRecord(editState.table,raw);
+}
+
+async function validateRecord(table,row,{checkParent=true}={}){
+  const errs=[];
+  for(const f of REQUIRED[table]) if(row[f]===null||row[f]===undefined||row[f]==='') errs.push(`${f} is required.`);
+  if(table==='HeadDB'){
+    if(row.ClubType && !CLUB_TYPES.includes(row.ClubType)) errs.push(`ClubType must be ${CLUB_TYPES.join(', ')}.`);
+    if(row.CurrentFlag!=null && ![0,1].includes(Number(row.CurrentFlag))) errs.push('CurrentFlag must be 0 or 1.');
+    if(row.EndYear && row.ReleaseYear && Number(row.EndYear)<Number(row.ReleaseYear)) errs.push('EndYear cannot be earlier than ReleaseYear.');
+  } else {
+    if(row.SpecID && row.HeadID && !row.SpecID.startsWith(row.HeadID+'|')) errs.push('SpecID must begin with HeadID followed by |.');
+    if(checkParent && row.HeadID){ const {data,error}=await db.from('HeadDB').select('HeadID').eq('HeadID',row.HeadID).maybeSingle(); if(error) errs.push(error.message); else if(!data) errs.push(`HeadID does not exist: ${row.HeadID}`); }
+  }
+  for(const f of NUMERIC){
+    if(Object.prototype.hasOwnProperty.call(row,f) && row[f]!=null && !Number.isFinite(Number(row[f]))) errs.push(`${f} must be numeric.`);
+  }
+  for(const f of ['HoselSize','HoselSizeDefault']) if(row[f]!=null && ![.335,.350,.355,.370].includes(Number(row[f]))) errs.push(`${f} must be 0.335, 0.350, 0.355, or 0.370.`);
+  if(row.DataCompletenessScore!=null && Number.isFinite(Number(row.DataCompletenessScore)) && (Number(row.DataCompletenessScore)<0||Number(row.DataCompletenessScore)>100)) errs.push('DataCompletenessScore must be 0–100.');
+  return errs;
+}
+
+async function saveRecord(){
+  const row=collectForm(), errs=await validateRecord(editState.table,row);
+  if(errs.length){$('formErrors').textContent=errs.join('\n');return;}
+  let result;
+  if(editState.isNew) result=await db.from(editState.table).insert(row);
+  else {
+    const idField=editState.table==='HeadDB'?'HeadID':'SpecID';
+    result=await db.from(editState.table).update(row).eq(idField,editState.row[idField]);
+  }
+  if(result.error){$('formErrors').textContent=result.error.message;return;}
+  $('editDialog').close(); editState=null; editState?.table==='HeadDB'?loadHeads():null;
+  await loadHeads(); await loadSpecs();
+}
+
+async function deactivateHead(row){
+  if(!confirm(`Deactivate ${row.HeadID}?\n\nThis preserves the record and related ClubSpecs.`)) return;
+  const status=(row.RecordStatus||'').startsWith('Active-Historical')?'Active-Historical':'Inactive';
+  const {error}=await db.from('HeadDB').update({CurrentFlag:0,RecordStatus:status}).eq('HeadID',row.HeadID);
+  if(error) alert(error.message); else loadHeads();
+}
+
+function parseCSV(text){
+  const rows=[]; let row=[],field='',q=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){ if(ch==='"'&&text[i+1]==='"'){field+='"';i++;} else if(ch==='"') q=false; else field+=ch; }
+    else { if(ch==='"')q=true; else if(ch===','){row.push(field);field='';} else if(ch==='\n'){row.push(field.replace(/\r$/,''));rows.push(row);row=[];field='';} else field+=ch; }
+  }
+  if(field.length||row.length){row.push(field.replace(/\r$/,''));rows.push(row)}
+  if(!rows.length) return {headers:[],records:[]};
+  const headers=rows.shift().map((h,i)=>i===0?h.replace(/^\ufeff/,'').trim():h.trim());
+  const records=rows.filter(r=>r.some(v=>String(v).trim()!=='')).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]??''])));
+  return {headers,records};
+}
+
+function detectTable(headers){
+  if(headers.includes('HeadID')&&headers.includes('OEM')&&headers.includes('Model')&&!headers.includes('SpecID')) return 'HeadDB';
+  if(headers.includes('SpecID')&&headers.includes('HeadID')&&headers.includes('Club')) return 'ClubSpecsDB';
+  return null;
+}
+
+async function fetchExistingIds(table,idField,ids){
+  const found=new Set(); const unique=[...new Set(ids.filter(Boolean))];
+  for(let i=0;i<unique.length;i+=100){
+    const batch=unique.slice(i,i+100); const {data,error}=await db.from(table).select(idField).in(idField,batch);
+    if(error) throw error; (data||[]).forEach(r=>found.add(r[idField]));
+  } return found;
+}
+
+async function validateImport(){
+  if(!session) return;
+  const file=$('csvFile').files[0]; if(!file) return alert('Choose a CSV file.');
+  $('importSummary').textContent='Validating…'; $('importErrors').textContent=''; $('commitImportBtn').disabled=true; $('importPreview').innerHTML='';
+  const parsed=parseCSV(await file.text()), table=detectTable(parsed.headers);
+  if(!table){$('importSummary').textContent='Could not identify file as HeadDB or ClubSpecsDB.';return;}
+  const expected=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS, missingHeaders=expected.filter(h=>!parsed.headers.includes(h));
+  if(missingHeaders.length){$('importSummary').textContent=`${table}: missing required schema columns.`;$('importErrors').textContent=missingHeaders.join(', ');return;}
+  const idField=table==='HeadDB'?'HeadID':'SpecID';
+  const rows=parsed.records.map(r=>normalizeRecord(table,r));
+  const ids=rows.map(r=>r[idField]); const dupeCounts=new Map(); ids.forEach(id=>dupeCounts.set(id,(dupeCounts.get(id)||0)+1));
+  let existing; try{existing=await fetchExistingIds(table,idField,ids);}catch(e){$('importSummary').textContent='Database validation failed.';$('importErrors').textContent=e.message;return;}
+  let parentSet=new Set();
+  if(table==='ClubSpecsDB'){
+    try{parentSet=await fetchExistingIds('HeadDB','HeadID',rows.map(r=>r.HeadID));}catch(e){$('importErrors').textContent=e.message;return;}
+  }
+  const rowErrors=[];
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i], errs=await validateRecord(table,r,{checkParent:false});
+    if(dupeCounts.get(r[idField])>1) errs.push(`Duplicate ${idField} within CSV.`);
+    if(table==='ClubSpecsDB' && r.HeadID && !parentSet.has(r.HeadID)) errs.push(`Parent HeadID not found in database: ${r.HeadID}`);
+    if($('importMode').value==='insert' && existing.has(r[idField])) errs.push(`${idField} already exists; choose Upsert to update it.`);
+    rowErrors.push(errs);
+  }
+  const invalid=rowErrors.filter(x=>x.length).length;
+  importState={table,rows,rowErrors,mode:$('importMode').value};
+  $('importSummary').textContent=`${table}: ${rows.length} rows · ${rows.length-invalid} valid · ${invalid} invalid · ${existing.size} IDs already in database.`;
+  $('importErrors').textContent=invalid ? rowErrors.map((e,i)=>e.length?`Row ${i+2}: ${e.join(' ')}`:'').filter(Boolean).slice(0,100).join('\n') : 'Validation passed. No database changes have been made.';
+  renderPreview(rows,rowErrors,expected.slice(0,10));
+  $('commitImportBtn').disabled=invalid>0||rows.length===0;
+}
+
+function renderPreview(rows,errors,cols){
+  const el=$('importPreview');el.innerHTML=''; const h=document.createElement('tr'); ['Status',...cols].forEach(c=>{const th=document.createElement('th');th.textContent=c;h.appendChild(th)});el.appendChild(document.createElement('thead')).appendChild(h);
+  const tb=document.createElement('tbody'); rows.slice(0,50).forEach((r,i)=>{const tr=document.createElement('tr');const s=document.createElement('td');s.textContent=errors[i].length?'ERROR':'OK';tr.appendChild(s);cols.forEach(c=>{const td=document.createElement('td');td.textContent=formatValue(c,r[c]);tr.appendChild(td)});tb.appendChild(tr)});el.appendChild(tb);
+}
+
+async function commitImport(){
+  if(!importState||importState.rowErrors.some(e=>e.length)) return;
+  if(!confirm(`Commit ${importState.rows.length} ${importState.table} rows using ${importState.mode} mode?`))return;
+  $('commitImportBtn').disabled=true; let done=0;
+  try{
+    for(let i=0;i<importState.rows.length;i+=200){
+      const batch=importState.rows.slice(i,i+200); let res;
+      if(importState.mode==='upsert') res=await db.from(importState.table).upsert(batch,{onConflict:importState.table==='HeadDB'?'HeadID':'SpecID'});
+      else res=await db.from(importState.table).insert(batch);
+      if(res.error) throw res.error; done+=batch.length; $('importSummary').textContent=`Committed ${done} / ${importState.rows.length}…`;
+    }
+    $('importSummary').textContent=`Committed ${done} ${importState.table} rows successfully.`; importState=null; await loadHeads();await loadSpecs();
+  }catch(e){$('importErrors').textContent=`Import stopped after ${done} rows: ${e.message}\nRestore from a backup if you need an all-or-nothing rollback.`;}
+}
+
+async function fetchAll(table,fields='*'){
+  const out=[]; for(let from=0;;from+=1000){const {data,error}=await db.from(table).select(fields).order(table==='HeadDB'?'HeadID':'SpecID').range(from,from+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break;}return out;
+}
+function csvCell(v){if(v==null)return '';const s=String(v);return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}
+function download(name,text,type){const b=new Blob([text],{type});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+function timestamp(){return new Date().toISOString().replace(/[:.]/g,'-');}
+async function exportCSV(table){
+  $('backupStatus').textContent=`Reading ${table}…`;try{const rows=await fetchAll(table),fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;const text='\ufeff'+[fields.join(','),...rows.map(r=>fields.map(f=>csvCell(r[f])).join(','))].join('\r\n');download(`${table}_${timestamp()}.csv`,text,'text/csv;charset=utf-8');$('backupStatus').textContent=`Exported ${rows.length} ${table} rows.`;}catch(e){showError('backupStatus',e)}
+}
+async function fullBackup(){
+  $('backupStatus').textContent='Reading full database backup…';try{const [heads,specs]=await Promise.all([fetchAll('HeadDB'),fetchAll('ClubSpecsDB')]);const backup={format:'FIS-Phase2C-Backup',version:1,exportedAt:new Date().toISOString(),tables:{HeadDB:heads,ClubSpecsDB:specs}};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${heads.length} heads + ${specs.length} specs.`;}catch(e){showError('backupStatus',e)}
+}
+function showError(id,e){$(id).textContent=`Error: ${e.message||e}`;}
+
+function wire(){
+  CLUB_TYPES.forEach(x=>$('headClubType').append(new Option(x,x)));
+  document.querySelectorAll('.tab').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.tab,.tab-panel').forEach(x=>x.classList.remove('active'));btn.classList.add('active');$(btn.dataset.tab).classList.add('active')}));
+  $('signInBtn').onclick=signIn;$('signOutBtn').onclick=signOut;
+  $('headSearchBtn').onclick=()=>{pages.HeadDB=0;loadHeads()}; $('headSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){$('headSearchBtn').click()}});
+  $('specSearchBtn').onclick=()=>{pages.ClubSpecsDB=0;loadSpecs()}; $('specSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('specSearchBtn').click()});
+  $('newHeadBtn').onclick=()=>openEditor('HeadDB',{},true); $('newSpecBtn').onclick=()=>openEditor('ClubSpecsDB',{},true); $('saveRecordBtn').onclick=saveRecord;
+  $('headPrev').onclick=()=>{pages.HeadDB=Math.max(0,pages.HeadDB-1);loadHeads()};$('headNext').onclick=()=>{pages.HeadDB++;loadHeads()};
+  $('specPrev').onclick=()=>{pages.ClubSpecsDB=Math.max(0,pages.ClubSpecsDB-1);loadSpecs()};$('specNext').onclick=()=>{pages.ClubSpecsDB++;loadSpecs()};
+  $('validateImportBtn').onclick=validateImport;$('commitImportBtn').onclick=commitImport;
+  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('fullBackupBtn').onclick=fullBackup;
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(console.warn);
+}
+wire();initializeClient();
