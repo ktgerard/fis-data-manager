@@ -11,6 +11,42 @@ const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','Tar
 const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
 const PAGE_SIZE = 100;
 
+const OEM_OPTIONS = [
+  ['Adams','ADM'],['Ben Hogan','HOG'],['Bridgestone','BSG'],['Callaway','CAL'],['Cleveland','CLE'],['Cobra','COB'],['Honma','HON'],['Kirkland','KIR'],['Macgregor','MAC'],['Maxfli','MAX'],['Miura','MIU'],['Mizuno','MIZ'],['Nicklaus','NIC'],['Nike','NIK'],['Ping','PNG'],['PXG','PXG'],['Sonartec','SON'],['Srixon','SRX'],['Takomo','TAK'],['TaylorMade','TM'],['Titleist','TIT'],['Tommy Armour','TOM'],['Tour Edge','TOU'],['Wilson','WIL'],['XXIO','XXIO'],['Yamaha','YAM']
+];
+const OEM_CODE = Object.fromEntries(OEM_OPTIONS);
+const CONTROLLED_HEAD_FIELDS = {
+  RecordStatus:['Active','Active-Historical','Inactive','Current','Legacy'],
+  Gender:['Mens','Womens','Ladies','Mens/Womens','Unisex'],
+  BendRisk:['Low','Low-Medium','Medium','Moderate','High','Do Not Bend','No Bend','Standard Bend'],
+  SourceStatus:['3P/Verified','Archive/Review','GolfWorks/Archive','Inferred','MFG','MFG/Archive','MFG/Current','MFG/FIS-Inferred','MFG/Partial','MFG/Retail','MFG/Review','OEM Shaft Reference','Published/Archive','Published/MFG','Retail/Archive','Retail/MFG','Retail/Review'],
+  IdentificationConfidence:['Low','Medium','Medium-High','High'],
+  HoselEvidenceStatus:['Single source value','No hosel value','Conflicting values: 0.355, 0.37'],
+  VisibleByDefaultFlag:['0','1']
+};
+function normalizeHeadIdToken(value,{variant=false}={}){
+  let s=String(value??'').trim();
+  if(variant && ['','STANDARD','STD'].includes(s.toUpperCase())) return '';
+  return s.toUpperCase()
+    .replace(/&/g,' AND ')
+    .replace(/[®™]/g,'')
+    .replace(/[()]/g,' ')
+    .replace(/[’']/g,'')
+    .replace(/\s+/g,' ')
+    .trim();
+}
+function generateHeadID(row){
+  if(!row) return '';
+  const code=row.OEMCode || OEM_CODE[row.OEM] || '';
+  const year=row.ReleaseYear || '';
+  const model=normalizeHeadIdToken(row.Model);
+  const variant=normalizeHeadIdToken(row.Variant,{variant:true});
+  const type=String(row.ClubType||'').toUpperCase();
+  if(!code || !year || !model || !type) return '';
+  return `${code}|${year}|${model}|${variant}||${type}`;
+}
+
+
 let db = null;
 let session = null;
 let editState = null;
@@ -110,11 +146,21 @@ function openSpecsFor(headId){
   document.querySelector('[data-tab="specs"]').click(); $('specHeadFilter').value=headId; pages.ClubSpecsDB=0; loadSpecs();
 }
 
-function fieldInput(field,value,isNew){
+function fieldInput(field,value,isNew,table){
   const label=document.createElement('label'); label.textContent=field;
   let input;
-  if(field==='ClubType'){
+  if(table==='HeadDB' && field==='OEM'){
+    input=document.createElement('select'); input.append(new Option('','')); OEM_OPTIONS.forEach(([name])=>input.append(new Option(name,name)));
+    if(value && !OEM_CODE[value]) input.append(new Option(`${value} (legacy)`,value));
+  } else if(table==='HeadDB' && field==='OEMCode'){
+    input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title='Generated from OEM';
+  } else if(table==='HeadDB' && field==='HeadID'){
+    input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title=isNew?'Generated from OEM, ReleaseYear, Model, Variant and ClubType':'HeadID is immutable after creation'; label.classList.add('wide');
+  } else if(field==='ClubType'){
     input=document.createElement('select'); input.append(new Option('','')); CLUB_TYPES.forEach(x=>input.append(new Option(x,x)));
+  } else if(table==='HeadDB' && CONTROLLED_HEAD_FIELDS[field]){
+    input=document.createElement('select'); input.append(new Option('','')); CONTROLLED_HEAD_FIELDS[field].forEach(x=>input.append(new Option(x,x)));
+    if(value && !CONTROLLED_HEAD_FIELDS[field].includes(String(value))) input.append(new Option(`${value} (legacy)`,value));
   } else if(field==='CurrentFlag'){
     input=document.createElement('select'); input.append(new Option('1 - Current','1'),new Option('0 - Historical / inactive','0'));
   } else if(field==='SpecMatrixCompleteFlag'){
@@ -128,13 +174,23 @@ function fieldInput(field,value,isNew){
   label.appendChild(input); return label;
 }
 
+function updateGeneratedHeadFields(){
+  if(!editState || editState.table!=='HeadDB' || !editState.isNew) return;
+  const get=n=>$('formFields').querySelector(`[name="${n}"]`);
+  const oem=get('OEM'), code=get('OEMCode'), id=get('HeadID');
+  if(oem && code) code.value=OEM_CODE[oem.value]||'';
+  if(id) id.value=generateHeadID({OEM:oem?.value,OEMCode:code?.value,ReleaseYear:get('ReleaseYear')?.value,Model:get('Model')?.value,Variant:get('Variant')?.value,ClubType:get('ClubType')?.value});
+}
+
 function openEditor(table,row={},isNew=false){
   editState={table,row,isNew}; const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;
   $('dialogTitle').textContent=`${isNew?'Add':'Edit'} ${table}`; $('formFields').innerHTML=''; $('formErrors').textContent='';
-  fields.forEach(f=>$('formFields').appendChild(fieldInput(f,row[f],isNew)));
+  fields.forEach(f=>$('formFields').appendChild(fieldInput(f,row[f],isNew,table)));
   if(isNew && table==='HeadDB'){
     $('formFields').querySelector('[name="CurrentFlag"]').value='1';
     $('formFields').querySelector('[name="RecordStatus"]').value='Active';
+    ['OEM','ReleaseYear','Model','Variant','ClubType'].forEach(n=>{const el=$('formFields').querySelector(`[name="${n}"]`); if(el){el.addEventListener('input',updateGeneratedHeadFields);el.addEventListener('change',updateGeneratedHeadFields);}});
+    updateGeneratedHeadFields();
   }
   $('editDialog').showModal();
 }
@@ -153,6 +209,10 @@ function normalizeRecord(table,raw){
 function collectForm(){
   const fields=editState.table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS, raw={...editState.row};
   fields.forEach(f=>{const el=$('formFields').querySelector(`[name="${CSS.escape(f)}"]`); if(el&&!el.disabled) raw[f]=el.value;});
+  if(editState.table==='HeadDB' && editState.isNew){
+    raw.OEMCode=OEM_CODE[raw.OEM]||raw.OEMCode||'';
+    raw.HeadID=generateHeadID(raw);
+  }
   return normalizeRecord(editState.table,raw);
 }
 
@@ -163,6 +223,19 @@ async function validateRecord(table,row,{checkParent=true}={}){
     if(row.ClubType && !CLUB_TYPES.includes(row.ClubType)) errs.push(`ClubType must be ${CLUB_TYPES.join(', ')}.`);
     if(row.CurrentFlag!=null && ![0,1].includes(Number(row.CurrentFlag))) errs.push('CurrentFlag must be 0 or 1.');
     if(row.EndYear && row.ReleaseYear && Number(row.EndYear)<Number(row.ReleaseYear)) errs.push('EndYear cannot be earlier than ReleaseYear.');
+    if(row.OEM && OEM_CODE[row.OEM] && row.OEMCode!==OEM_CODE[row.OEM]) errs.push(`OEMCode must be ${OEM_CODE[row.OEM]} for ${row.OEM}.`);
+    for(const [field,choices] of Object.entries(CONTROLLED_HEAD_FIELDS)){
+      if(row[field]!=null && row[field]!=='' && !choices.includes(String(row[field]))){
+        const unchanged=!editState?.isNew && editState?.table==='HeadDB' && String(editState?.row?.[field]??'')===String(row[field]);
+        if(!unchanged) errs.push(`${field} must be selected from the approved choices.`);
+      }
+    }
+    if(editState?.isNew && editState?.table==='HeadDB'){
+      if(!OEM_CODE[row.OEM]) errs.push('OEM must be selected from the approved OEM list.');
+      const generated=generateHeadID(row);
+      if(!generated) errs.push('HeadID cannot be generated until OEM, ReleaseYear, Model and ClubType are complete.');
+      else if(row.HeadID!==generated) errs.push(`HeadID must be ${generated}.`);
+    }
   } else {
     if(row.SpecID && row.HeadID && !row.SpecID.startsWith(row.HeadID+'|')) errs.push('SpecID must begin with HeadID followed by |.');
     if(checkParent && row.HeadID){ const {data,error}=await db.from('HeadDB').select('HeadID').eq('HeadID',row.HeadID).maybeSingle(); if(error) errs.push(error.message); else if(!data) errs.push(`HeadID does not exist: ${row.HeadID}`); }
@@ -180,8 +253,13 @@ async function saveRecord(){
   const row=collectForm(), errs=await validateRecord(editState.table,row);
   if(errs.length){$('formErrors').textContent=errs.join('\n');return;}
   let result;
-  if(editState.isNew) result=await db.from(editState.table).insert(row);
-  else {
+  if(editState.isNew){
+    const idField=editState.table==='HeadDB'?'HeadID':'SpecID';
+    const {data:existing,error:lookupError}=await db.from(editState.table).select(idField).eq(idField,row[idField]).maybeSingle();
+    if(lookupError){$('formErrors').textContent=lookupError.message;return;}
+    if(existing){$('formErrors').textContent=`${idField} already exists: ${row[idField]}`;return;}
+    result=await db.from(editState.table).insert(row);
+  } else {
     const idField=editState.table==='HeadDB'?'HeadID':'SpecID';
     result=await db.from(editState.table).update(row).eq(idField,editState.row[idField]);
   }
