@@ -5,7 +5,7 @@ const HEAD_FIELDS = [
 ];
 const SPEC_FIELDS = ['SpecID','HeadID','Club','ClubSort','GrindSort','Loft','Lie','Length','SwingWeight','Bounce','Offset','HoselSize','Dexterity','ShaftLengthRaw','SourceStatus','Notes','SpecMatrixCompleteFlag','DataCompletenessScore'];
 const REQUIRED = {HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club']};
-const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','GrindSort','Loft','Lie','Length','Bounce','HoselSize','HoselSizeDefault']);
+const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','Loft','HoselSize','HoselSizeDefault']);
 const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount']);
 const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes']);
 const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
