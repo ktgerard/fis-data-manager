@@ -142,7 +142,9 @@ function openEditor(table,row={},isNew=false){
 function normalizeRecord(table,raw){
   const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS; const out={};
   fields.forEach(f=>{
-    let v=raw[f]; if(typeof v==='string') v=v.trim(); if(v==='') v=null;
+    let v=raw[f];
+    if(typeof v==='string') v=v.trim();
+    if(v===undefined || v===null || v==='') v=null;
     if(v!==null && NUMERIC.has(f)){const n=Number(v); v=Number.isFinite(n)?n:v;}
     out[f]=v;
   }); return out;
@@ -166,7 +168,8 @@ async function validateRecord(table,row,{checkParent=true}={}){
     if(checkParent && row.HeadID){ const {data,error}=await db.from('HeadDB').select('HeadID').eq('HeadID',row.HeadID).maybeSingle(); if(error) errs.push(error.message); else if(!data) errs.push(`HeadID does not exist: ${row.HeadID}`); }
   }
   for(const f of NUMERIC){
-    if(Object.prototype.hasOwnProperty.call(row,f) && row[f]!=null && !Number.isFinite(Number(row[f]))) errs.push(`${f} must be numeric.`);
+    const v=row[f];
+    if(v!==null && v!==undefined && v!=='' && !Number.isFinite(Number(v))) errs.push(`${f} must be numeric.`);
   }
   for(const f of ['HoselSize','HoselSizeDefault']) if(row[f]!=null && ![.335,.350,.355,.370].includes(Number(row[f]))) errs.push(`${f} must be 0.335, 0.350, 0.355, or 0.370.`);
   if(row.DataCompletenessScore!=null && Number.isFinite(Number(row.DataCompletenessScore)) && (Number(row.DataCompletenessScore)<0||Number(row.DataCompletenessScore)>100)) errs.push('DataCompletenessScore must be 0–100.');
