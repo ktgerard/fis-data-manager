@@ -10,6 +10,7 @@ const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompleteness
 const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes']);
 const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
 const PAGE_SIZE = 100;
+const LAST_HEAD_KEY = 'fisDataManager.lastHeadID';
 
 const OEM_OPTIONS = [
   ['Adams','ADM'],['Ben Hogan','HOG'],['Bridgestone','BSG'],['Callaway','CAL'],['Cleveland','CLE'],['Cobra','COB'],['Honma','HON'],['Kirkland','KIR'],['Macgregor','MAC'],['Maxfli','MAX'],['Miura','MIU'],['Mizuno','MIZ'],['Nicklaus','NIC'],['Nike','NIK'],['Ping','PNG'],['PXG','PXG'],['Sonartec','SON'],['Srixon','SRX'],['Takomo','TAK'],['TaylorMade','TM'],['Titleist','TIT'],['Tommy Armour','TOM'],['Tour Edge','TOU'],['Wilson','WIL'],['XXIO','XXIO'],['Yamaha','YAM']
@@ -44,6 +45,29 @@ function generateHeadID(row){
   const type=String(row.ClubType||'').toUpperCase();
   if(!code || !year || !model || !type) return '';
   return `${code}|${year}|${model}|${variant}||${type}`;
+}
+
+function generateSpecID(row){
+  const headId=String(row?.HeadID??'').trim();
+  const club=String(row?.Club??'').trim();
+  return headId && club ? `${headId}|${club}` : '';
+}
+function rememberHeadID(headId){
+  const id=String(headId??'').trim();
+  if(id) localStorage.setItem(LAST_HEAD_KEY,id);
+}
+async function mostRecentHeadID(){
+  const filtered=String($('specHeadFilter')?.value??'').trim();
+  if(filtered) return filtered;
+  const remembered=localStorage.getItem(LAST_HEAD_KEY);
+  if(remembered){
+    const {data}=await db.from('HeadDB').select('HeadID').eq('HeadID',remembered).maybeSingle();
+    if(data?.HeadID) return data.HeadID;
+    localStorage.removeItem(LAST_HEAD_KEY);
+  }
+  const {data,error}=await db.from('HeadDB').select('HeadID').order('UpdatedAt',{ascending:false}).limit(1);
+  if(error) return '';
+  return data?.[0]?.HeadID||'';
 }
 
 
@@ -143,6 +167,7 @@ function renderTable(id,rows,cols,table){
 function formatValue(field,v){ if(v==null) return ''; if((field==='HoselSize'||field==='HoselSizeDefault') && v!=='') return Number(v).toFixed(3); return String(v); }
 
 function openSpecsFor(headId){
+  rememberHeadID(headId);
   document.querySelector('[data-tab="specs"]').click(); $('specHeadFilter').value=headId; pages.ClubSpecsDB=0; loadSpecs();
 }
 
@@ -156,6 +181,8 @@ function fieldInput(field,value,isNew,table){
     input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title='Generated from OEM';
   } else if(table==='HeadDB' && field==='HeadID'){
     input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title=isNew?'Generated from OEM, ReleaseYear, Model, Variant and ClubType':'HeadID is immutable after creation'; label.classList.add('wide');
+  } else if(table==='ClubSpecsDB' && field==='SpecID'){
+    input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title=isNew?'Generated from HeadID and Club':'SpecID is immutable after creation'; label.classList.add('wide');
   } else if(field==='ClubType'){
     input=document.createElement('select'); input.append(new Option('','')); CLUB_TYPES.forEach(x=>input.append(new Option(x,x)));
   } else if(table==='HeadDB' && CONTROLLED_HEAD_FIELDS[field]){
@@ -181,8 +208,17 @@ function updateGeneratedHeadFields(){
   if(oem && code) code.value=OEM_CODE[oem.value]||'';
   if(id) id.value=generateHeadID({OEM:oem?.value,OEMCode:code?.value,ReleaseYear:get('ReleaseYear')?.value,Model:get('Model')?.value,Variant:get('Variant')?.value,ClubType:get('ClubType')?.value});
 }
+function updateGeneratedSpecFields(){
+  if(!editState || editState.table!=='ClubSpecsDB' || !editState.isNew) return;
+  const get=n=>$('formFields').querySelector(`[name="${n}"]`);
+  const id=get('SpecID');
+  if(id) id.value=generateSpecID({HeadID:get('HeadID')?.value,Club:get('Club')?.value});
+}
 
-function openEditor(table,row={},isNew=false){
+async function openEditor(table,row={},isNew=false){
+  if(isNew && table==='ClubSpecsDB' && !row.HeadID){
+    row={...row,HeadID:await mostRecentHeadID()};
+  }
   editState={table,row,isNew}; const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;
   $('dialogTitle').textContent=`${isNew?'Add':'Edit'} ${table}`; $('formFields').innerHTML=''; $('formErrors').textContent='';
   fields.forEach(f=>$('formFields').appendChild(fieldInput(f,row[f],isNew,table)));
@@ -191,6 +227,9 @@ function openEditor(table,row={},isNew=false){
     $('formFields').querySelector('[name="RecordStatus"]').value='Active';
     ['OEM','ReleaseYear','Model','Variant','ClubType'].forEach(n=>{const el=$('formFields').querySelector(`[name="${n}"]`); if(el){el.addEventListener('input',updateGeneratedHeadFields);el.addEventListener('change',updateGeneratedHeadFields);}});
     updateGeneratedHeadFields();
+  } else if(isNew && table==='ClubSpecsDB'){
+    ['HeadID','Club'].forEach(n=>{const el=$('formFields').querySelector(`[name="${n}"]`); if(el){el.addEventListener('input',updateGeneratedSpecFields);el.addEventListener('change',updateGeneratedSpecFields);}});
+    updateGeneratedSpecFields();
   }
   $('editDialog').showModal();
 }
@@ -212,6 +251,8 @@ function collectForm(){
   if(editState.table==='HeadDB' && editState.isNew){
     raw.OEMCode=OEM_CODE[raw.OEM]||raw.OEMCode||'';
     raw.HeadID=generateHeadID(raw);
+  } else if(editState.table==='ClubSpecsDB' && editState.isNew){
+    raw.SpecID=generateSpecID(raw);
   }
   return normalizeRecord(editState.table,raw);
 }
@@ -264,7 +305,10 @@ async function saveRecord(){
     result=await db.from(editState.table).update(row).eq(idField,editState.row[idField]);
   }
   if(result.error){$('formErrors').textContent=result.error.message;return;}
-  $('editDialog').close(); editState=null; editState?.table==='HeadDB'?loadHeads():null;
+  const savedTable=editState.table;
+  if(savedTable==='HeadDB') rememberHeadID(row.HeadID);
+  else if(savedTable==='ClubSpecsDB') rememberHeadID(row.HeadID);
+  $('editDialog').close(); editState=null;
   await loadHeads(); await loadSpecs();
 }
 
