@@ -411,6 +411,135 @@ async function exportCSV(table){
 async function fullBackup(){
   $('backupStatus').textContent='Reading full database backup…';try{const [heads,specs]=await Promise.all([fetchAll('HeadDB'),fetchAll('ClubSpecsDB')]);const backup={format:'FIS-Phase2C-Backup',version:1,exportedAt:new Date().toISOString(),tables:{HeadDB:heads,ClubSpecsDB:specs}};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${heads.length} heads + ${specs.length} specs.`;}catch(e){showError('backupStatus',e)}
 }
+
+
+const CRG_REFERENCE_FIELDS = ['HeadID','OEM','Model','Variant','ReleaseYear','ClubType','ModelCategory','ReferenceTier','VisibleByDefaultFlag','IdentificationConfidence'];
+
+function sortCrgHeads(rows){
+  return [...rows].sort((a,b)=>
+    String(a.OEM||'').localeCompare(String(b.OEM||''),undefined,{numeric:true}) ||
+    Number(a.ReleaseYear||0)-Number(b.ReleaseYear||0) ||
+    String(a.Model||'').localeCompare(String(b.Model||''),undefined,{numeric:true}) ||
+    String(a.Variant||'').localeCompare(String(b.Variant||''),undefined,{numeric:true}) ||
+    String(a.ClubType||'').localeCompare(String(b.ClubType||''),undefined,{numeric:true}) ||
+    String(a.HeadID||'').localeCompare(String(b.HeadID||''),undefined,{numeric:true})
+  );
+}
+function sortCrgSpecs(rows){
+  const num=v=>{const n=Number(v);return Number.isFinite(n)?n:999999;};
+  return [...rows].sort((a,b)=>
+    String(a.HeadID||'').localeCompare(String(b.HeadID||''),undefined,{numeric:true}) ||
+    num(a.ClubSort)-num(b.ClubSort) ||
+    num(a.GrindSort)-num(b.GrindSort) ||
+    String(a.Club||'').localeCompare(String(b.Club||''),undefined,{numeric:true}) ||
+    String(a.SpecID||'').localeCompare(String(b.SpecID||''),undefined,{numeric:true})
+  );
+}
+function crgReferenceObject(heads){
+  const out={};
+  for(const h of sortCrgHeads(heads)){
+    out[h.HeadID]=Object.fromEntries(CRG_REFERENCE_FIELDS.map(f=>[f,h[f]??null]));
+  }
+  return out;
+}
+function projectStringFields(row,fields){ return Object.fromEntries(fields.map(f=>[f,String(row?.[f]??'')])); }
+function jsonText(value){ return JSON.stringify(value,null,2)+'\n'; }
+function downloadBlob(name,blob){
+  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);
+}
+function crc32(bytes){
+  if(!crc32.table){
+    crc32.table=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);return c>>>0;});
+  }
+  let c=0xFFFFFFFF; for(const b of bytes)c=crc32.table[(c^b)&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0;
+}
+function dosDateTime(date=new Date()){
+  const year=Math.max(1980,date.getFullYear());
+  return {time:(date.getHours()<<11)|(date.getMinutes()<<5)|(date.getSeconds()>>1),date:((year-1980)<<9)|((date.getMonth()+1)<<5)|date.getDate()};
+}
+function buildZipBlob(files){
+  const enc=new TextEncoder(), parts=[], central=[]; let offset=0;
+  const dt=dosDateTime();
+  const u16=(view,o,v)=>view.setUint16(o,v,true), u32=(view,o,v)=>view.setUint32(o,v>>>0,true);
+  for(const [name,text] of Object.entries(files)){
+    const n=enc.encode(name), data=enc.encode(text), crc=crc32(data);
+    const local=new Uint8Array(30+n.length), lv=new DataView(local.buffer);
+    u32(lv,0,0x04034b50);u16(lv,4,20);u16(lv,6,0x0800);u16(lv,8,0);u16(lv,10,dt.time);u16(lv,12,dt.date);u32(lv,14,crc);u32(lv,18,data.length);u32(lv,22,data.length);u16(lv,26,n.length);u16(lv,28,0);local.set(n,30);
+    parts.push(local,data);
+    const cd=new Uint8Array(46+n.length), cv=new DataView(cd.buffer);
+    u32(cv,0,0x02014b50);u16(cv,4,20);u16(cv,6,20);u16(cv,8,0x0800);u16(cv,10,0);u16(cv,12,dt.time);u16(cv,14,dt.date);u32(cv,16,crc);u32(cv,20,data.length);u32(cv,24,data.length);u16(cv,28,n.length);u16(cv,30,0);u16(cv,32,0);u16(cv,34,0);u16(cv,36,0);u32(cv,38,0);u32(cv,42,offset);cd.set(n,46);
+    central.push(cd); offset+=local.length+data.length;
+  }
+  const centralSize=central.reduce((n,p)=>n+p.length,0), centralOffset=offset;
+  const end=new Uint8Array(22), ev=new DataView(end.buffer);
+  u32(ev,0,0x06054b50);u16(ev,4,0);u16(ev,6,0);u16(ev,8,central.length);u16(ev,10,central.length);u32(ev,12,centralSize);u32(ev,16,centralOffset);u16(ev,20,0);
+  return new Blob([...parts,...central,end],{type:'application/zip'});
+}
+async function publishCrgSnapshot(){
+  if(!session) return;
+  $('publishCrgBtn').disabled=true;
+  $('backupStatus').textContent='Building CRG snapshot from live database…';
+  try{
+    const [rawHeads,rawSpecs]=await Promise.all([fetchAll('HeadDB'),fetchAll('ClubSpecsDB')]);
+    // CRG snapshots intentionally preserve the existing CSV-derived contract: schema fields only, all values serialized as strings.
+    const allHeads=rawHeads.map(r=>projectStringFields(r,HEAD_FIELDS));
+    const allSpecs=rawSpecs.map(r=>projectStringFields(r,SPEC_FIELDS));
+    const headById=new Map(allHeads.map(h=>[h.HeadID,h]));
+    const orphanSpecs=allSpecs.filter(s=>!headById.has(s.HeadID));
+    if(orphanSpecs.length) throw new Error(`Snapshot stopped: ${orphanSpecs.length} ClubSpecs rows have no matching HeadDB parent.`);
+
+    // Existing CRG contract: heads.json contains every head represented in ClubSpecsDB.
+    // Reference-only heads remain available in head_reference.json but do not enter CRG selectors.
+    const operationalIds=new Set(allSpecs.map(s=>s.HeadID));
+    const heads=sortCrgHeads(allHeads.filter(h=>operationalIds.has(h.HeadID)));
+    const specs=sortCrgSpecs(allSpecs);
+    const headReference=crgReferenceObject(allHeads);
+    const referenceOnlyCount=allHeads.length-heads.length;
+    const now=new Date();
+    const version={
+      version:'Phase 2C DB Snapshot',
+      headRows:heads.length,
+      referenceHeadRows:referenceOnlyCount,
+      clubSpecRows:specs.length,
+      sourceWorkbook:'Supabase FIS Data Manager',
+      generatedAt:now.toISOString().slice(0,10),
+      generatedAtUtc:now.toISOString(),
+      phase:'2C Database Snapshot',
+      totalHeadRows:allHeads.length
+    };
+
+    const readme=[
+      'FIS CRG Snapshot',
+      `Generated: ${now.toISOString()}`,
+      '',
+      'Replace these four files in pwa-crg/data/:',
+      '  heads.json',
+      '  club_specs.json',
+      '  head_reference.json',
+      '  data_version.json',
+      '',
+      `Operational heads: ${heads.length}`,
+      `Reference-only heads: ${referenceOnlyCount}`,
+      `Total HeadDB rows: ${allHeads.length}`,
+      `ClubSpecs rows: ${specs.length}`,
+      '',
+      'Publishing rule: heads.json contains HeadDB records that have at least one ClubSpecsDB row.',
+      'head_reference.json contains every HeadDB record in compact reference form.',
+      'No CRG application code changes are required.'
+    ].join('\r\n');
+    const blob=buildZipBlob({
+      'heads.json':jsonText(heads),
+      'club_specs.json':jsonText(specs),
+      'head_reference.json':jsonText(headReference),
+      'data_version.json':jsonText(version),
+      'README_PUBLISH.txt':readme
+    });
+    downloadBlob(`FIS_CRG_Snapshot_${timestamp()}.zip`,blob);
+    $('backupStatus').textContent=`CRG snapshot ready: ${heads.length} operational heads + ${referenceOnlyCount} reference-only heads (${allHeads.length} total) + ${specs.length} specs.`;
+  }catch(e){showError('backupStatus',e)}
+  finally{$('publishCrgBtn').disabled=!session;}
+}
+
 function showError(id,e){$(id).textContent=`Error: ${e.message||e}`;}
 
 function wire(){
@@ -423,7 +552,7 @@ function wire(){
   $('headPrev').onclick=()=>{pages.HeadDB=Math.max(0,pages.HeadDB-1);loadHeads()};$('headNext').onclick=()=>{pages.HeadDB++;loadHeads()};
   $('specPrev').onclick=()=>{pages.ClubSpecsDB=Math.max(0,pages.ClubSpecsDB-1);loadSpecs()};$('specNext').onclick=()=>{pages.ClubSpecsDB++;loadSpecs()};
   $('validateImportBtn').onclick=validateImport;$('commitImportBtn').onclick=commitImport;
-  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('fullBackupBtn').onclick=fullBackup;
+  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;
   if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(console.warn);
 }
 wire();initializeClient();
