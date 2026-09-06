@@ -12,7 +12,7 @@
 <header>
   <div>
     <h1>FIS Data Manager</h1>
-    <p>Phase 2C · HeadDB + ClubSpecsDB · CRG Publisher</p>
+    <p>Phase 2C · HeadDB + ClubSpecsDB + ShaftDB · CRG Publisher</p>
   </div>
   <div id="authState" class="auth-state">Not connected</div>
 </header>
@@ -32,6 +32,7 @@
   <nav class="tabs" aria-label="Data manager sections">
     <button class="tab active" data-tab="heads">Heads</button>
     <button class="tab" data-tab="specs">Club Specs</button>
+    <button class="tab" data-tab="shafts">Shafts</button>
     <button class="tab" data-tab="import">CSV Import</button>
     <button class="tab" data-tab="backup">Backup / Export</button>
   </nav>
@@ -61,10 +62,25 @@
     <div class="pager"><button id="specPrev">Previous</button><span id="specPage"></span><button id="specNext">Next</button></div>
   </section>
 
+
+  <section id="shafts" class="tab-panel">
+    <div class="toolbar">
+      <input id="shaftSearch" type="search" placeholder="Search ShaftID, family, OEM, series, model, variant…" />
+      <select id="shaftClubType"><option value="">All club types</option></select>
+      <select id="shaftMaterial"><option value="">All materials</option></select>
+      <select id="shaftStatus"><option value="">All statuses</option><option value="1">Current</option><option value="0">Historical / inactive</option></select>
+      <button id="shaftSearchBtn">Search</button>
+      <button id="newShaftBtn">Add shaft</button>
+    </div>
+    <div id="shaftSummary" class="summary"></div>
+    <div class="table-wrap"><table id="shaftTable"></table></div>
+    <div class="pager"><button id="shaftPrev">Previous</button><span id="shaftPage"></span><button id="shaftNext">Next</button></div>
+  </section>
+
   <section id="import" class="tab-panel">
     <div class="panel">
       <h2>CSV bulk import</h2>
-      <p>Choose a HeadDB or ClubSpecsDB CSV. Nothing is written until validation completes and you press Commit.</p>
+      <p>Choose a HeadDB, ClubSpecsDB, or ShaftDB CSV. Nothing is written until validation completes and you press Commit.</p>
       <div class="import-grid">
         <label>CSV file<input id="csvFile" type="file" accept=".csv,text/csv" /></label>
         <label>Commit mode<select id="importMode"><option value="insert">Insert new records only</option><option value="upsert">Upsert by ID</option></select></label>
@@ -84,6 +100,7 @@
       <div class="backup-actions">
         <button id="exportHeadsBtn">Export HeadDB CSV</button>
         <button id="exportSpecsBtn">Export ClubSpecsDB CSV</button>
+        <button id="exportShaftsBtn">Export ShaftDB CSV</button>
         <button id="fullBackupBtn">Export full FIS JSON backup</button>
         <button id="publishCrgBtn">Publish CRG Snapshot ZIP</button>
       </div>

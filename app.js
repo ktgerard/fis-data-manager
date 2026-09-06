@@ -4,11 +4,25 @@ const HEAD_FIELDS = [
   'HeadID','OEM','OEMCode','Model','ModelCode','Variant','VariantCode','ReleaseYear','EndYear','CurrentFlag','RecordStatus','ClubType','ModelCategory','Gender','Dexterity','Construction','FaceTech','CoreTech','HoselType','HoselSizeDefault','AdapterFamily','BendRisk','BendNotes','LoftStructure','LaunchProfile','SpinProfile','ForgivenessLevel','OffsetProfile','ToplineProfile','SoleProfile','TargetPlayer','SourceStatus','Notes','SpecMatrixCompleteFlag','DataCompletenessScore','ReferenceTier','VisibleByDefaultFlag','IdentificationConfidence','HistoricalSourceRowCount','HoselEvidenceStatus'
 ];
 const SPEC_FIELDS = ['SpecID','HeadID','Club','ClubSort','GrindSort','Loft','Lie','Length','SwingWeight','Bounce','Offset','HoselSize','Dexterity','ShaftLengthRaw','SourceStatus','Notes','SpecMatrixCompleteFlag','DataCompletenessScore'];
-const REQUIRED = {HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club']};
-const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','Loft','HoselSize','HoselSizeDefault']);
-const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount']);
-const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes']);
+const SHAFT_FIELDS = [
+  'ShaftID','VariantID','FamilyID','OEM','Series','Model','Variant','DisplayName','YearStart','YearEnd',
+  'ClubType','Material','Weight_g','WeightClass','Flex','FlexNum','Torque','Launch','LaunchNum','Spin',
+  'SpinNum','TipSize','Profile','CurrentFlag','RecordStatus','RetailVerified','RetailCount','ManufacturerMSRP','PGATSS','GolfWorks',
+  'SwingScience','GolfShaftsAmerica','RetailVerified2','RetailCount2','AvailabilityMatrixNotes','Price_PGATSS','Price_GolfWorks','PrimaryRetailURL','SecondaryRetailURL','IntelligenceSummary',
+  'SourceURL','SourceStatus','BatchID','Timestamp','CSVSource','AvailabilityText','EnrichmentNote','SuggestedShaftID','ContinuityMatchStatus','MatchedLegacyShaftID',
+  'SourceSystem','OEMRaw','SeriesRaw','ShaftNameRaw','FlexRaw','FlexNormalized','TorqueRaw','TorqueNormalized','TipSizeRaw','Price_GolfWorks_Raw',
+  'Code','CatalogGroup','SourcePage','ParseBlock','ParseConfidence','SpinNumScoringInferred','SpinInferenceNote','PGA_TS_Web','PGA_TS_WebVisible','PGA_TS_Custom',
+  'PGA_TS_FitGo','PGA_TS_ServiceDeskOrderable','GolfWorks_Web','SwingScience_Web','OEM_Direct','VendorSpecialOrder','ProcurementPath','AvailabilityConfidence','AvailabilityNote','LegacyFlag',
+  'LegacyStatus','SuccessorLine','ComparableModernProfiles','OEMStockFrequency','TourEra','Confidence','TorqueMin','TorqueMax','TorqueNormalizeMethod','SpinInferenceConfidence'
+];
+const REQUIRED = {HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club'],ShaftDB:['ShaftID','FamilyID','OEM','Model','ClubType','Material','Weight_g','CurrentFlag','RecordStatus']};
+const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','Loft','HoselSize','HoselSizeDefault','YearStart','YearEnd','Weight_g','FlexNum','LaunchNum','SpinNum','TipSize','RetailCount','ManufacturerMSRP','RetailCount2','Price_PGATSS','Price_GolfWorks','TorqueMin','TorqueMax']);
+const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','YearStart','YearEnd','RetailCount','RetailCount2']);
+const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes','AvailabilityMatrixNotes','IntelligenceSummary','AvailabilityText','EnrichmentNote','SpinInferenceNote','AvailabilityNote','ComparableModernProfiles']);
 const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
+const SHAFT_CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter','Utility','Wood'];
+const SHAFT_MATERIALS = ['Graphite','Steel'];
+const SHAFT_STATUSES = ['Active','Current','Legacy','Discontinued','Limited','Active-Historical','Inactive'];
 const PAGE_SIZE = 100;
 const LAST_HEAD_KEY = 'fisDataManager.lastHeadID';
 
@@ -75,7 +89,7 @@ let db = null;
 let session = null;
 let editState = null;
 let importState = null;
-const pages = {HeadDB:0,ClubSpecsDB:0};
+const pages = {HeadDB:0,ClubSpecsDB:0,ShaftDB:0};
 
 const $ = id => document.getElementById(id);
 
@@ -102,7 +116,7 @@ function setSession(s){
   $('signOutBtn').disabled=!s;
   document.querySelectorAll('main .tab-panel button, .toolbar input, .toolbar select').forEach(el=>{ if(!el.classList.contains('tab')) el.disabled=!s; });
   document.querySelectorAll('.tab').forEach(el=>el.disabled=false);
-  if(s){loadHeads();loadSpecs();}
+  if(s){loadHeads();loadSpecs();loadShafts();}
 }
 
 async function signIn(){
@@ -147,6 +161,24 @@ async function loadSpecs(){
   $('specPrev').disabled=p===0; $('specNext').disabled=to+1 >= (count||0);
 }
 
+
+async function loadShafts(){
+  if(!session) return;
+  const p=pages.ShaftDB, from=p*PAGE_SIZE, to=from+PAGE_SIZE-1;
+  let q=db.from('ShaftDB').select('*',{count:'exact'}).order('OEM').order('Series').order('Model').order('Weight_g').range(from,to);
+  const search=escapeLike($('shaftSearch').value||'');
+  if(search) q=q.or(`ShaftID.ilike.%${search}%,FamilyID.ilike.%${search}%,OEM.ilike.%${search}%,Series.ilike.%${search}%,Model.ilike.%${search}%,Variant.ilike.%${search}%,DisplayName.ilike.%${search}%`);
+  if($('shaftClubType').value) q=q.eq('ClubType',$('shaftClubType').value);
+  if($('shaftMaterial').value) q=q.eq('Material',$('shaftMaterial').value);
+  if($('shaftStatus').value!=='') q=q.eq('CurrentFlag',Number($('shaftStatus').value));
+  const {data,error,count}=await q;
+  if(error) return showError('shaftSummary',error);
+  renderTable('shaftTable',data||[],['ShaftID','OEM','Series','Model','Variant','ClubType','Material','Weight_g','Flex','Torque','TipSize','CurrentFlag','RecordStatus'],'ShaftDB');
+  $('shaftSummary').textContent=`${count??0} matching shaft records`;
+  $('shaftPage').textContent=`Page ${p+1} of ${Math.max(1,Math.ceil((count||0)/PAGE_SIZE))}`;
+  $('shaftPrev').disabled=p===0; $('shaftNext').disabled=to+1 >= (count||0);
+}
+
 function renderTable(id,rows,cols,table){
   const el=$(id); el.innerHTML='';
   const thead=document.createElement('thead'), tr=document.createElement('tr');
@@ -160,6 +192,9 @@ function renderTable(id,rows,cols,table){
     if(table==='HeadDB'){
       const specs=document.createElement('button'); specs.textContent='Specs'; specs.className='secondary'; specs.onclick=()=>openSpecsFor(row.HeadID); a.appendChild(specs);
       if(Number(row.CurrentFlag)!==0){const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateHead(row);a.appendChild(deact);}
+      const del=document.createElement('button');del.textContent='Delete';del.className='danger';del.title='Permanently delete only when no ClubSpecs rows reference this head';del.onclick=()=>deleteHead(row);a.appendChild(del);
+    } else if(table==='ShaftDB'){
+      if(Number(row.CurrentFlag)!==0){const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateShaft(row);a.appendChild(deact);}
     }
     td.appendChild(a);r.appendChild(td);tb.appendChild(r);
   }); el.appendChild(tb);
@@ -183,6 +218,14 @@ function fieldInput(field,value,isNew,table){
     input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title=isNew?'Generated from OEM, ReleaseYear, Model, Variant and ClubType':'HeadID is immutable after creation'; label.classList.add('wide');
   } else if(table==='ClubSpecsDB' && field==='SpecID'){
     input=document.createElement('input'); input.type='text'; input.readOnly=true; input.title=isNew?'Generated from HeadID and Club':'SpecID is immutable after creation'; label.classList.add('wide');
+  } else if(table==='ShaftDB' && field==='ShaftID'){
+    input=document.createElement('input'); input.type='text'; input.readOnly=!isNew; input.title=isNew?'Enter the canonical ShaftID; it becomes immutable after creation':'ShaftID is immutable after creation'; label.classList.add('wide');
+  } else if(table==='ShaftDB' && field==='ClubType'){
+    input=document.createElement('select'); input.append(new Option('','')); SHAFT_CLUB_TYPES.forEach(x=>input.append(new Option(x,x)));
+  } else if(table==='ShaftDB' && field==='Material'){
+    input=document.createElement('select'); input.append(new Option('','')); SHAFT_MATERIALS.forEach(x=>input.append(new Option(x,x)));
+  } else if(table==='ShaftDB' && field==='RecordStatus'){
+    input=document.createElement('select'); input.append(new Option('','')); SHAFT_STATUSES.forEach(x=>input.append(new Option(x,x))); if(value && !SHAFT_STATUSES.includes(String(value))) input.append(new Option(`${value} (legacy)`,value));
   } else if(field==='ClubType'){
     input=document.createElement('select'); input.append(new Option('','')); CLUB_TYPES.forEach(x=>input.append(new Option(x,x)));
   } else if(table==='HeadDB' && CONTROLLED_HEAD_FIELDS[field]){
@@ -192,12 +235,14 @@ function fieldInput(field,value,isNew,table){
     input=document.createElement('select'); input.append(new Option('1 - Current','1'),new Option('0 - Historical / inactive','0'));
   } else if(field==='SpecMatrixCompleteFlag'){
     input=document.createElement('select'); input.append(new Option('',''),new Option('Y','Y'),new Option('N','N'));
+  } else if(table==='ShaftDB' && field==='TipSize'){
+    input=document.createElement('input'); input.type='number'; input.step='0.001'; input.min='0'; input.title='Shaft tip size; legacy and putter values are allowed';
   } else if(field==='HoselSize'||field==='HoselSizeDefault'){
     input=document.createElement('select'); input.append(new Option('','')); ['0.335','0.350','0.355','0.370'].forEach(x=>input.append(new Option(x,x)));
   } else if(MULTILINE.has(field)) { input=document.createElement('textarea'); label.classList.add('wide'); }
   else { input=document.createElement('input'); input.type=NUMERIC.has(field)?'number':'text'; if(NUMERIC.has(field)) input.step=INTEGER.has(field)?'1':'0.001'; }
   input.name=field; input.value=value??'';
-  if(!isNew && (field==='HeadID'||field==='SpecID')){input.disabled=true;input.title='IDs are immutable after creation';}
+  if(!isNew && (field==='HeadID'||field==='SpecID'||field==='ShaftID')){input.disabled=true;input.title='IDs are immutable after creation';}
   label.appendChild(input); return label;
 }
 
@@ -219,7 +264,7 @@ async function openEditor(table,row={},isNew=false){
   if(isNew && table==='ClubSpecsDB' && !row.HeadID){
     row={...row,HeadID:await mostRecentHeadID()};
   }
-  editState={table,row,isNew}; const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;
+  editState={table,row,isNew}; const fields=table==='HeadDB'?HEAD_FIELDS:(table==='ClubSpecsDB'?SPEC_FIELDS:SHAFT_FIELDS);
   $('dialogTitle').textContent=`${isNew?'Add':'Edit'} ${table}`; $('formFields').innerHTML=''; $('formErrors').textContent='';
   fields.forEach(f=>$('formFields').appendChild(fieldInput(f,row[f],isNew,table)));
   if(isNew && table==='HeadDB'){
@@ -230,12 +275,15 @@ async function openEditor(table,row={},isNew=false){
   } else if(isNew && table==='ClubSpecsDB'){
     ['HeadID','Club'].forEach(n=>{const el=$('formFields').querySelector(`[name="${n}"]`); if(el){el.addEventListener('input',updateGeneratedSpecFields);el.addEventListener('change',updateGeneratedSpecFields);}});
     updateGeneratedSpecFields();
+  } else if(isNew && table==='ShaftDB'){
+    const cf=$('formFields').querySelector('[name="CurrentFlag"]'); if(cf) cf.value='1';
+    const rs=$('formFields').querySelector('[name="RecordStatus"]'); if(rs) rs.value='Active';
   }
   $('editDialog').showModal();
 }
 
 function normalizeRecord(table,raw){
-  const fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS; const out={};
+  const fields=table==='HeadDB'?HEAD_FIELDS:(table==='ClubSpecsDB'?SPEC_FIELDS:SHAFT_FIELDS); const out={};
   fields.forEach(f=>{
     let v=raw[f];
     if(typeof v==='string') v=v.trim();
@@ -246,7 +294,7 @@ function normalizeRecord(table,raw){
 }
 
 function collectForm(){
-  const fields=editState.table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS, raw={...editState.row};
+  const fields=editState.table==='HeadDB'?HEAD_FIELDS:(editState.table==='ClubSpecsDB'?SPEC_FIELDS:SHAFT_FIELDS), raw={...editState.row};
   fields.forEach(f=>{const el=$('formFields').querySelector(`[name="${CSS.escape(f)}"]`); if(el&&!el.disabled) raw[f]=el.value;});
   if(editState.table==='HeadDB' && editState.isNew){
     raw.OEMCode=OEM_CODE[raw.OEM]||raw.OEMCode||'';
@@ -277,15 +325,21 @@ async function validateRecord(table,row,{checkParent=true}={}){
       if(!generated) errs.push('HeadID cannot be generated until OEM, ReleaseYear, Model and ClubType are complete.');
       else if(row.HeadID!==generated) errs.push(`HeadID must be ${generated}.`);
     }
-  } else {
+  } else if(table==='ClubSpecsDB') {
     if(row.SpecID && row.HeadID && !row.SpecID.startsWith(row.HeadID+'|')) errs.push('SpecID must begin with HeadID followed by |.');
     if(checkParent && row.HeadID){ const {data,error}=await db.from('HeadDB').select('HeadID').eq('HeadID',row.HeadID).maybeSingle(); if(error) errs.push(error.message); else if(!data) errs.push(`HeadID does not exist: ${row.HeadID}`); }
+  } else if(table==='ShaftDB'){
+    if(row.ClubType && !SHAFT_CLUB_TYPES.includes(row.ClubType)) errs.push(`ClubType must be ${SHAFT_CLUB_TYPES.join(', ')}.`);
+    if(row.Material && !SHAFT_MATERIALS.includes(row.Material)) errs.push(`Material must be ${SHAFT_MATERIALS.join(' or ')}.`);
+    if(row.CurrentFlag!=null && ![0,1].includes(Number(row.CurrentFlag))) errs.push('CurrentFlag must be 0 or 1.');
+    if(row.YearEnd && row.YearStart && Number(row.YearEnd)<Number(row.YearStart)) errs.push('YearEnd cannot be earlier than YearStart.');
   }
   for(const f of NUMERIC){
     const v=row[f];
     if(v!==null && v!==undefined && v!=='' && !Number.isFinite(Number(v))) errs.push(`${f} must be numeric.`);
   }
   for(const f of ['HoselSize','HoselSizeDefault']) if(row[f]!=null && ![.335,.350,.355,.370].includes(Number(row[f]))) errs.push(`${f} must be 0.335, 0.350, 0.355, or 0.370.`);
+  if(table==='ShaftDB' && row.TipSize!=null && Number(row.TipSize)<=0) errs.push('TipSize must be greater than zero when provided.');
   if(row.DataCompletenessScore!=null && Number.isFinite(Number(row.DataCompletenessScore)) && (Number(row.DataCompletenessScore)<0||Number(row.DataCompletenessScore)>100)) errs.push('DataCompletenessScore must be 0–100.');
   return errs;
 }
@@ -295,13 +349,13 @@ async function saveRecord(){
   if(errs.length){$('formErrors').textContent=errs.join('\n');return;}
   let result;
   if(editState.isNew){
-    const idField=editState.table==='HeadDB'?'HeadID':'SpecID';
+    const idField=editState.table==='HeadDB'?'HeadID':(editState.table==='ClubSpecsDB'?'SpecID':'ShaftID');
     const {data:existing,error:lookupError}=await db.from(editState.table).select(idField).eq(idField,row[idField]).maybeSingle();
     if(lookupError){$('formErrors').textContent=lookupError.message;return;}
     if(existing){$('formErrors').textContent=`${idField} already exists: ${row[idField]}`;return;}
     result=await db.from(editState.table).insert(row);
   } else {
-    const idField=editState.table==='HeadDB'?'HeadID':'SpecID';
+    const idField=editState.table==='HeadDB'?'HeadID':(editState.table==='ClubSpecsDB'?'SpecID':'ShaftID');
     result=await db.from(editState.table).update(row).eq(idField,editState.row[idField]);
   }
   if(result.error){$('formErrors').textContent=result.error.message;return;}
@@ -309,7 +363,7 @@ async function saveRecord(){
   if(savedTable==='HeadDB') rememberHeadID(row.HeadID);
   else if(savedTable==='ClubSpecsDB') rememberHeadID(row.HeadID);
   $('editDialog').close(); editState=null;
-  await loadHeads(); await loadSpecs();
+  await loadHeads(); await loadSpecs(); await loadShafts();
 }
 
 async function deactivateHead(row){
@@ -317,6 +371,29 @@ async function deactivateHead(row){
   const status=(row.RecordStatus||'').startsWith('Active-Historical')?'Active-Historical':'Inactive';
   const {error}=await db.from('HeadDB').update({CurrentFlag:0,RecordStatus:status}).eq('HeadID',row.HeadID);
   if(error) alert(error.message); else loadHeads();
+}
+
+async function deleteHead(row){
+  const {count,error:countError}=await db.from('ClubSpecsDB').select('SpecID',{count:'exact',head:true}).eq('HeadID',row.HeadID);
+  if(countError) return alert(`Delete check failed: ${countError.message}`);
+  if((count||0)>0){
+    alert(`Cannot delete ${row.HeadID}.\n\n${count} ClubSpecsDB record${count===1?'':'s'} still reference this head. Remove or reassign those specs first.`);
+    return;
+  }
+  if(!confirm(`PERMANENTLY DELETE ${row.HeadID}?\n\nNo ClubSpecsDB rows reference this head.\n\nThis is intended for erroneous, duplicate, or test records. This action cannot be undone from Data Manager.`)) return;
+  const {error}=await db.from('HeadDB').delete().eq('HeadID',row.HeadID);
+  if(error) alert(error.message);
+  else{
+    if(localStorage.getItem(LAST_HEAD_KEY)===row.HeadID) localStorage.removeItem(LAST_HEAD_KEY);
+    await loadHeads();
+  }
+}
+
+async function deactivateShaft(row){
+  if(!confirm(`Deactivate ${row.ShaftID}?\n\nThis preserves the shaft record.`)) return;
+  const status=['Active','Current'].includes(String(row.RecordStatus||''))?'Legacy':(row.RecordStatus||'Legacy');
+  const {error}=await db.from('ShaftDB').update({CurrentFlag:0,RecordStatus:status}).eq('ShaftID',row.ShaftID);
+  if(error) alert(error.message); else loadShafts();
 }
 
 function parseCSV(text){
@@ -336,6 +413,7 @@ function parseCSV(text){
 function detectTable(headers){
   if(headers.includes('HeadID')&&headers.includes('OEM')&&headers.includes('Model')&&!headers.includes('SpecID')) return 'HeadDB';
   if(headers.includes('SpecID')&&headers.includes('HeadID')&&headers.includes('Club')) return 'ClubSpecsDB';
+  if(headers.includes('ShaftID')&&headers.includes('FamilyID')&&headers.includes('OEM')&&headers.includes('Model')) return 'ShaftDB';
   return null;
 }
 
@@ -352,10 +430,10 @@ async function validateImport(){
   const file=$('csvFile').files[0]; if(!file) return alert('Choose a CSV file.');
   $('importSummary').textContent='Validating…'; $('importErrors').textContent=''; $('commitImportBtn').disabled=true; $('importPreview').innerHTML='';
   const parsed=parseCSV(await file.text()), table=detectTable(parsed.headers);
-  if(!table){$('importSummary').textContent='Could not identify file as HeadDB or ClubSpecsDB.';return;}
-  const expected=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS, missingHeaders=expected.filter(h=>!parsed.headers.includes(h));
+  if(!table){$('importSummary').textContent='Could not identify file as HeadDB, ClubSpecsDB, or ShaftDB.';return;}
+  const expected=table==='HeadDB'?HEAD_FIELDS:(table==='ClubSpecsDB'?SPEC_FIELDS:SHAFT_FIELDS), missingHeaders=expected.filter(h=>!parsed.headers.includes(h));
   if(missingHeaders.length){$('importSummary').textContent=`${table}: missing required schema columns.`;$('importErrors').textContent=missingHeaders.join(', ');return;}
-  const idField=table==='HeadDB'?'HeadID':'SpecID';
+  const idField=table==='HeadDB'?'HeadID':(table==='ClubSpecsDB'?'SpecID':'ShaftID');
   const rows=parsed.records.map(r=>normalizeRecord(table,r));
   const ids=rows.map(r=>r[idField]); const dupeCounts=new Map(); ids.forEach(id=>dupeCounts.set(id,(dupeCounts.get(id)||0)+1));
   let existing; try{existing=await fetchExistingIds(table,idField,ids);}catch(e){$('importSummary').textContent='Database validation failed.';$('importErrors').textContent=e.message;return;}
@@ -391,25 +469,25 @@ async function commitImport(){
   try{
     for(let i=0;i<importState.rows.length;i+=200){
       const batch=importState.rows.slice(i,i+200); let res;
-      if(importState.mode==='upsert') res=await db.from(importState.table).upsert(batch,{onConflict:importState.table==='HeadDB'?'HeadID':'SpecID'});
+      if(importState.mode==='upsert') res=await db.from(importState.table).upsert(batch,{onConflict:importState.table==='HeadDB'?'HeadID':(importState.table==='ClubSpecsDB'?'SpecID':'ShaftID')});
       else res=await db.from(importState.table).insert(batch);
       if(res.error) throw res.error; done+=batch.length; $('importSummary').textContent=`Committed ${done} / ${importState.rows.length}…`;
     }
-    $('importSummary').textContent=`Committed ${done} ${importState.table} rows successfully.`; importState=null; await loadHeads();await loadSpecs();
+    $('importSummary').textContent=`Committed ${done} ${importState.table} rows successfully.`; importState=null; await loadHeads();await loadSpecs();await loadShafts();
   }catch(e){$('importErrors').textContent=`Import stopped after ${done} rows: ${e.message}\nRestore from a backup if you need an all-or-nothing rollback.`;}
 }
 
 async function fetchAll(table,fields='*'){
-  const out=[]; for(let from=0;;from+=1000){const {data,error}=await db.from(table).select(fields).order(table==='HeadDB'?'HeadID':'SpecID').range(from,from+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break;}return out;
+  const out=[]; const idField=table==='HeadDB'?'HeadID':(table==='ClubSpecsDB'?'SpecID':'ShaftID'); for(let from=0;;from+=1000){const {data,error}=await db.from(table).select(fields).order(idField).range(from,from+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break;}return out;
 }
 function csvCell(v){if(v==null)return '';const s=String(v);return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}
 function download(name,text,type){const b=new Blob([text],{type});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 function timestamp(){return new Date().toISOString().replace(/[:.]/g,'-');}
 async function exportCSV(table){
-  $('backupStatus').textContent=`Reading ${table}…`;try{const rows=await fetchAll(table),fields=table==='HeadDB'?HEAD_FIELDS:SPEC_FIELDS;const text='\ufeff'+[fields.join(','),...rows.map(r=>fields.map(f=>csvCell(r[f])).join(','))].join('\r\n');download(`${table}_${timestamp()}.csv`,text,'text/csv;charset=utf-8');$('backupStatus').textContent=`Exported ${rows.length} ${table} rows.`;}catch(e){showError('backupStatus',e)}
+  $('backupStatus').textContent=`Reading ${table}…`;try{const rows=await fetchAll(table),fields=table==='HeadDB'?HEAD_FIELDS:(table==='ClubSpecsDB'?SPEC_FIELDS:SHAFT_FIELDS);const text='\ufeff'+[fields.join(','),...rows.map(r=>fields.map(f=>csvCell(r[f])).join(','))].join('\r\n');download(`${table}_${timestamp()}.csv`,text,'text/csv;charset=utf-8');$('backupStatus').textContent=`Exported ${rows.length} ${table} rows.`;}catch(e){showError('backupStatus',e)}
 }
 async function fullBackup(){
-  $('backupStatus').textContent='Reading full database backup…';try{const [heads,specs]=await Promise.all([fetchAll('HeadDB'),fetchAll('ClubSpecsDB')]);const backup={format:'FIS-Phase2C-Backup',version:1,exportedAt:new Date().toISOString(),tables:{HeadDB:heads,ClubSpecsDB:specs}};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${heads.length} heads + ${specs.length} specs.`;}catch(e){showError('backupStatus',e)}
+  $('backupStatus').textContent='Reading full database backup…';try{const [heads,specs,shafts]=await Promise.all([fetchAll('HeadDB'),fetchAll('ClubSpecsDB'),fetchAll('ShaftDB')]);const backup={format:'FIS-Phase2C-Backup',version:2,exportedAt:new Date().toISOString(),tables:{HeadDB:heads,ClubSpecsDB:specs,ShaftDB:shafts}};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${heads.length} heads + ${specs.length} specs + ${shafts.length} shafts.`;}catch(e){showError('backupStatus',e)}
 }
 
 
@@ -544,15 +622,19 @@ function showError(id,e){$(id).textContent=`Error: ${e.message||e}`;}
 
 function wire(){
   CLUB_TYPES.forEach(x=>$('headClubType').append(new Option(x,x)));
+  SHAFT_CLUB_TYPES.forEach(x=>$('shaftClubType').append(new Option(x,x)));
+  SHAFT_MATERIALS.forEach(x=>$('shaftMaterial').append(new Option(x,x)));
   document.querySelectorAll('.tab').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.tab,.tab-panel').forEach(x=>x.classList.remove('active'));btn.classList.add('active');$(btn.dataset.tab).classList.add('active')}));
   $('signInBtn').onclick=signIn;$('signOutBtn').onclick=signOut;
   $('headSearchBtn').onclick=()=>{pages.HeadDB=0;loadHeads()}; $('headSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){$('headSearchBtn').click()}});
   $('specSearchBtn').onclick=()=>{pages.ClubSpecsDB=0;loadSpecs()}; $('specSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('specSearchBtn').click()});
-  $('newHeadBtn').onclick=()=>openEditor('HeadDB',{},true); $('newSpecBtn').onclick=()=>openEditor('ClubSpecsDB',{},true); $('saveRecordBtn').onclick=saveRecord;
+  $('shaftSearchBtn').onclick=()=>{pages.ShaftDB=0;loadShafts()}; $('shaftSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('shaftSearchBtn').click()});
+  $('newHeadBtn').onclick=()=>openEditor('HeadDB',{},true); $('newSpecBtn').onclick=()=>openEditor('ClubSpecsDB',{},true); $('newShaftBtn').onclick=()=>openEditor('ShaftDB',{},true); $('saveRecordBtn').onclick=saveRecord;
   $('headPrev').onclick=()=>{pages.HeadDB=Math.max(0,pages.HeadDB-1);loadHeads()};$('headNext').onclick=()=>{pages.HeadDB++;loadHeads()};
   $('specPrev').onclick=()=>{pages.ClubSpecsDB=Math.max(0,pages.ClubSpecsDB-1);loadSpecs()};$('specNext').onclick=()=>{pages.ClubSpecsDB++;loadSpecs()};
+  $('shaftPrev').onclick=()=>{pages.ShaftDB=Math.max(0,pages.ShaftDB-1);loadShafts()};$('shaftNext').onclick=()=>{pages.ShaftDB++;loadShafts()};
   $('validateImportBtn').onclick=validateImport;$('commitImportBtn').onclick=commitImport;
-  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;
+  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('exportShaftsBtn').onclick=()=>exportCSV('ShaftDB');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;
   if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(console.warn);
 }
 wire();initializeClient();
