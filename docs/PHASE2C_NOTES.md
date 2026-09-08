@@ -24,3 +24,8 @@ It preserves a real relational model, gives FIS foreign keys and database constr
 - The deployed CRG `heads.json` in the supplied PWA package contains 916 records, confirming that the database migration source should be the fuller workbook HeadDB rather than the current optimized PWA head snapshot.
 
 - 9 HeadDB rows have `DataCompletenessScore = Y` in the workbook. The migration-ready seed blanks only that invalid numeric field and logs all nine records for review; the untouched source export remains included.
+
+
+## v0.1.2 — ClubSpecs mixed-format preservation
+
+Corrected ClubSpecs schema/validation so GrindSort, Lie, Length, and Bounce preserve existing FIS mixed-format source values instead of being forced numeric. ClubSort, Loft, HoselSize, and DataCompletenessScore remain numeric. Existing HeadDB is unchanged.

@@ -52,12 +52,12 @@ create table if not exists public."ClubSpecsDB" (
   "HeadID" text not null references public."HeadDB"("HeadID") on update restrict on delete restrict,
   "Club" text not null,
   "ClubSort" numeric(8,3),
-  "GrindSort" numeric(8,3),
+  "GrindSort" text,
   "Loft" numeric(8,3),
-  "Lie" numeric(8,3),
-  "Length" numeric(8,3),
+  "Lie" text,
+  "Length" text,
   "SwingWeight" text,
-  "Bounce" numeric(8,3),
+  "Bounce" text,
   "Offset" text,
   "HoselSize" numeric(5,3) check ("HoselSize" is null or "HoselSize" in (0.335,0.350,0.355,0.370)),
   "Dexterity" text,
@@ -99,10 +99,14 @@ for each row execute function public.fis_set_updated_at();
 create or replace function public.fis_prevent_id_change()
 returns trigger language plpgsql as $$
 begin
-  if tg_table_name = 'HeadDB' and new."HeadID" <> old."HeadID" then
-    raise exception 'HeadID is immutable. Create a new record and deactivate the old one.';
-  elsif tg_table_name = 'ClubSpecsDB' and new."SpecID" <> old."SpecID" then
-    raise exception 'SpecID is immutable. Create a new record and delete/deactivate the old logical record.';
+  if tg_table_name = 'HeadDB' then
+    if (to_jsonb(new) ->> 'HeadID') is distinct from (to_jsonb(old) ->> 'HeadID') then
+      raise exception 'HeadID is immutable. Create a new record and deactivate the old one.';
+    end if;
+  elsif tg_table_name = 'ClubSpecsDB' then
+    if (to_jsonb(new) ->> 'SpecID') is distinct from (to_jsonb(old) ->> 'SpecID') then
+      raise exception 'SpecID is immutable. Create a new record and deactivate the old logical record.';
+    end if;
   end if;
   return new;
 end;

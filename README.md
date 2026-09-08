@@ -41,3 +41,44 @@ The technician PWAs remain independent and continue consuming their existing opt
 ## Backup note
 
 The in-app full backup is a portable JSON backup of the Phase 2C application tables. Supabase/PostgreSQL project-level backups or `pg_dump` remain the stronger disaster-recovery mechanism once this becomes the source of truth.
+
+
+## v0.1.5 Head entry guardrails
+- New HeadID is generated from OEMCode | ReleaseYear | normalized Model | normalized Variant | blank reserved segment | upper-case ClubType.
+- Standard/STD variant is omitted from the ID segment.
+- OEM is selected from the current FIS canonical list and OEMCode is generated automatically.
+- Controlled HeadDB fields use validated selects where the FIS domain is defined.
+- Duplicate HeadID is checked before insert. Existing HeadID remains immutable.
+
+
+## v0.1.5 CRUD refinement
+- Add Spec pre-populates HeadID from the current spec filter, the most recently used/saved head, or the most recently updated HeadDB record.
+- New SpecID is read-only and generated as `HeadID|Club` as soon as Club is entered.
+- Saving/editing a head remembers that HeadID for the next spec entry.
+- No database schema change is required.
+
+
+## v0.1.6 — CRG Snapshot Publisher
+
+Backup / Export now includes **Publish CRG Snapshot ZIP**. The publisher reads the live HeadDB and ClubSpecsDB tables and creates the four CRG runtime files in their existing formats: `heads.json`, `club_specs.json`, `head_reference.json`, and `data_version.json`. `heads.json` contains heads with at least one ClubSpecsDB row; `head_reference.json` contains every HeadDB row in compact reference form. Replace the four files in `pwa-crg/data/` and redeploy the CRG.
+
+
+## v0.3.0 — Guarded Head delete + ShaftDB CRUD
+
+- HeadDB rows now have a guarded **Delete** action for true errors/duplicates/test records.
+- Delete is refused while any ClubSpecsDB rows reference the head; the database foreign key remains the final safety net.
+- ShaftDB is added as the third Data Manager table using the existing 90-column FIS schema.
+- ShaftDB supports search/filter, add/edit/deactivate, CSV validation/import, CSV export, and inclusion in the full JSON backup.
+- Existing ShaftID values are immutable after creation.
+- Run `sql/004_add_shaftdb.sql` in Supabase before deploying this version.
+- CRG Snapshot publishing remains HeadDB + ClubSpecsDB only; ShaftDB does not change the CRG runtime contract.
+
+
+## v0.3.0 migration order
+1. Run `sql/005_add_shaftfamily_xref.sql` in Supabase SQL Editor.
+2. In Data Manager CSV Import, import `seed/ShaftFamilyDB_migration_ready.csv` first (Insert).
+3. Import `seed/OEM_Shaft_XRef_migration_ready.csv` second (Insert).
+4. Verify Shaft Families shows 2,630 rows and OEM Shaft XRef shows 3,460 rows.
+5. Export a full FIS JSON backup.
+
+The family seed was reconciled against the current 2,882-row ShaftDB: detailed-record counts were refreshed and three current ShaftDB FamilyIDs missing from the Aug. 21 family file were added. Existing reference families were retained for XRef integrity.

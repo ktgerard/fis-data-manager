@@ -12,7 +12,7 @@
 <header>
   <div>
     <h1>FIS Data Manager</h1>
-    <p>Phase 2C · HeadDB + ClubSpecsDB + ShaftDB · CRG Publisher</p>
+    <p>Phase 2C · HeadDB + ClubSpecsDB + ShaftDB + ShaftFamilyDB + OEM Shaft XRef · CRG Publisher</p>
   </div>
   <div id="authState" class="auth-state">Not connected</div>
 </header>
@@ -33,6 +33,8 @@
     <button class="tab active" data-tab="heads">Heads</button>
     <button class="tab" data-tab="specs">Club Specs</button>
     <button class="tab" data-tab="shafts">Shafts</button>
+    <button class="tab" data-tab="families">Shaft Families</button>
+    <button class="tab" data-tab="xref">OEM Shaft XRef</button>
     <button class="tab" data-tab="import">CSV Import</button>
     <button class="tab" data-tab="backup">Backup / Export</button>
   </nav>
@@ -77,10 +79,20 @@
     <div class="pager"><button id="shaftPrev">Previous</button><span id="shaftPage"></span><button id="shaftNext">Next</button></div>
   </section>
 
+
+  <section id="families" class="tab-panel">
+    <div class="toolbar"><input id="familySearch" type="search" placeholder="Search family ID, OEM, series, family…" /><select id="familyMaterial"><option value="">All materials</option></select><select id="familyReference"><option value="">All families</option><option value="0">Detailed ShaftDB family</option><option value="1">Reference only</option></select><button id="familySearchBtn">Search</button><button id="newFamilyBtn">Add family</button></div>
+    <div id="familySummary" class="summary"></div><div class="table-wrap"><table id="familyTable"></table></div><div class="pager"><button id="familyPrev">Previous</button><span id="familyPage"></span><button id="familyNext">Next</button></div>
+  </section>
+  <section id="xref" class="tab-panel">
+    <div class="toolbar"><input id="xrefSearch" type="search" placeholder="Search XRefID, HeadID, shaft family, source…" /><input id="xrefHeadFilter" type="text" placeholder="Exact HeadID (optional)" /><button id="xrefSearchBtn">Search</button><button id="newXrefBtn">Add XRef</button></div>
+    <div id="xrefSummary" class="summary"></div><div class="table-wrap"><table id="xrefTable"></table></div><div class="pager"><button id="xrefPrev">Previous</button><span id="xrefPage"></span><button id="xrefNext">Next</button></div>
+  </section>
+
   <section id="import" class="tab-panel">
     <div class="panel">
       <h2>CSV bulk import</h2>
-      <p>Choose a HeadDB, ClubSpecsDB, or ShaftDB CSV. Nothing is written until validation completes and you press Commit.</p>
+      <p>Choose a HeadDB, ClubSpecsDB, ShaftDB, ShaftFamilyDB, or OEM_Shaft_XRef CSV. Nothing is written until validation completes and you press Commit.</p>
       <div class="import-grid">
         <label>CSV file<input id="csvFile" type="file" accept=".csv,text/csv" /></label>
         <label>Commit mode<select id="importMode"><option value="insert">Insert new records only</option><option value="upsert">Upsert by ID</option></select></label>
@@ -101,6 +113,8 @@
         <button id="exportHeadsBtn">Export HeadDB CSV</button>
         <button id="exportSpecsBtn">Export ClubSpecsDB CSV</button>
         <button id="exportShaftsBtn">Export ShaftDB CSV</button>
+        <button id="exportFamiliesBtn">Export ShaftFamilyDB CSV</button>
+        <button id="exportXrefBtn">Export OEM Shaft XRef CSV</button>
         <button id="fullBackupBtn">Export full FIS JSON backup</button>
         <button id="publishCrgBtn">Publish CRG Snapshot ZIP</button>
       </div>
