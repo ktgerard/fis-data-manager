@@ -1,4 +1,4 @@
 window.FIS_CONFIG = {
-  supabaseUrl: "https://YOUR_PROJECT.supabase.co",
-  supabasePublishableKey: "YOUR_PUBLISHABLE_KEY"
+  supabaseUrl: "https://wmlzhagkjhuunnadgcbm.supabase.co",
+  supabasePublishableKey: "sb_publishable_xAXrtIsxuJ0q7gGGPGnOIA_zZYwrskM"
 };
