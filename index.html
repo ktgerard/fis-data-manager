@@ -12,7 +12,7 @@
 <header>
   <div>
     <h1>FIS Data Manager</h1>
-    <p>Phase 2C · v0.4.0 · Relational Data Quality + Navigation · CRG Publisher</p>
+    <p>Phase 2C · v0.4.2 · Applicability-Aware Data Quality · CRG Publisher</p>
   </div>
   <div id="authState" class="auth-state">Not connected</div>
 </header>
@@ -92,7 +92,7 @@
 
   <section id="quality" class="tab-panel">
     <div class="toolbar"><button id="runQualityBtn">Run data quality audit</button></div>
-    <div id="qualitySummary" class="summary">Validate relationships and calculate reviewable HeadDB completeness scores. No scores are changed until you approve them.</div>
+    <div id="qualitySummary" class="summary">Validate relationships, identify conservative SpecMatrixCompleteFlag repairs, and calculate diagnostic applicability-aware completeness scores. No completeness scores are written in v0.4.2.</div>
     <div id="qualityCards" class="quality-grid"></div>
     <div id="qualityDetails"></div>
   </section>

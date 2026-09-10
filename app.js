@@ -518,40 +518,114 @@ function qualityTable(title,description,rows,cols){
 }
 
 let completenessReview = new Map();
+let specMatrixReview = new Map();
+
 function present(v){return !(v===null||v===undefined||String(v).trim()==='');}
+function normType(head){return String(head.ClubType||'').trim().toLowerCase();}
+function adapterApplicable(head){
+  if(present(head.AdapterFamily)) return true;
+  const t=normType(head);
+  if(!['driver','fairway','hybrid'].includes(t)) return false;
+  const hosel=String(head.HoselType||'').toLowerCase();
+  return /(adjust|adapter|sleeve|surefit|trajectory|flight|loft sleeve)/i.test(hosel);
+}
+function bendApplicable(head){return ['iron','wedge'].includes(normType(head));}
+function applicableSpecKeys(head){
+  const keys=['Loft','Lie','Length','SwingWeight','HoselSize'];
+  if(normType(head)==='wedge') keys.push('Bounce');
+  return keys;
+}
+function specAssessment(head,specRows){
+  const specs=specRows||[];
+  const keys=applicableSpecKeys(head);
+  let hit=0,total=specs.length*keys.length;
+  const missingByField={};
+  specs.forEach(r=>keys.forEach(k=>{
+    if(present(r[k])) hit++;
+    else missingByField[k]=(missingByField[k]||0)+1;
+  }));
+  const coverage=total?hit/total:0;
+  const missingFields=Object.entries(missingByField).map(([k,n])=>`${k}: ${n}/${specs.length} row(s) blank`);
+  // Conservative: only recommend Y when every applicable field on every existing row is populated.
+  // This validates field completeness of the rows we have; it does not claim we know every OEM club/loft row exists.
+  const recommendY=specs.length>0 && coverage===1;
+  return {keys,coverage,recommendY,missingFields,specCount:specs.length};
+}
 function completenessScore(head,specRows){
-  let score=0; const missing=[]; const add=(pts,ok,label)=>{if(ok)score+=pts;else missing.push(`${label} (-${pts})`);};
-  // 25 points: core identification / lifecycle.
-  add(5,present(head.OEM),'OEM'); add(5,present(head.Model),'Model'); add(5,present(head.ReleaseYear),'ReleaseYear');
-  add(5,present(head.ClubType),'ClubType'); add(5,present(head.CurrentFlag)&&present(head.RecordStatus),'Current/Record status');
-  // 25 points: service/repair-critical head data.
-  add(10,present(head.HoselSizeDefault),'HoselSizeDefault'); add(5,present(head.HoselType),'HoselType');
-  add(4,present(head.AdapterFamily),'AdapterFamily'); add(3,present(head.BendRisk)||present(head.BendNotes),'Bend guidance'); add(3,present(head.SourceStatus),'SourceStatus');
-  // 35 points: actual ClubSpecs coverage.
-  const specs=specRows||[]; add(10,specs.length>0,'ClubSpecs rows');
+  let earned=0, possible=0;
+  const deductions=[], excluded=[];
+  const add=(pts,ok,label,applicable=true)=>{
+    if(!applicable){excluded.push(label);return;}
+    possible+=pts;
+    if(ok) earned+=pts;
+    else deductions.push(`${label} (-${pts})`);
+  };
+
+  // Core identity/lifecycle: 25 available points.
+  add(5,present(head.OEM),'OEM');
+  add(5,present(head.Model),'Model');
+  add(5,present(head.ReleaseYear),'ReleaseYear');
+  add(5,present(head.ClubType),'ClubType');
+  add(5,present(head.CurrentFlag)&&present(head.RecordStatus),'Current/Record status');
+
+  // Service/repair data. Adapter and bend guidance are conditional.
+  add(12,present(head.HoselSizeDefault),'HoselSizeDefault');
+  add(6,present(head.HoselType),'HoselType');
+  add(6,present(head.AdapterFamily),'AdapterFamily',adapterApplicable(head));
+  add(6,present(head.BendRisk)||present(head.BendNotes),'Bend guidance',bendApplicable(head));
+  add(4,present(head.SourceStatus),'SourceStatus');
+
+  // Actual ClubSpecs row/field coverage: 35 available points.
+  const specs=specRows||[];
+  add(10,specs.length>0,'ClubSpecs rows');
   if(specs.length){
-    const keys=['Loft','Lie','Length','SwingWeight','HoselSize'];
-    let hit=0,total=specs.length*keys.length; specs.forEach(r=>keys.forEach(k=>{if(present(r[k]))hit++;}));
-    const pts=Math.round(20*(hit/total)); score+=pts; if(pts<20)missing.push(`ClubSpecs field coverage (-${20-pts})`);
-  }else missing.push('ClubSpecs field coverage (-20)');
-  add(5,String(head.SpecMatrixCompleteFlag||'').toUpperCase()==='Y','SpecMatrixCompleteFlag');
-  // 15 points: reference / identification metadata.
-  add(3,present(head.ReferenceTier),'ReferenceTier'); add(3,present(head.VisibleByDefaultFlag),'VisibleByDefaultFlag');
-  add(3,present(head.IdentificationConfidence),'IdentificationConfidence'); add(3,present(head.Notes),'Notes');
-  add(3,present(head.ModelCategory)||present(head.TargetPlayer),'ModelCategory/TargetPlayer');
-  score=Math.max(0,Math.min(100,score));
-  return {score,missing:missing.join('; ')||'No deductions',specCount:specs.length};
+    const a=specAssessment(head,specs);
+    possible+=25;
+    const pts=Math.round(25*a.coverage);
+    earned+=pts;
+    if(pts<25) deductions.push(`Applicable ClubSpecs field coverage (-${25-pts})`);
+  }else{
+    possible+=25;
+    deductions.push('Applicable ClubSpecs field coverage (-25)');
+  }
+
+  // Stable reference metadata. Notes and SpecMatrixCompleteFlag are intentionally not scored:
+  // Notes are optional; SpecMatrixCompleteFlag is derived/maintenance metadata.
+  add(3,present(head.ReferenceTier),'ReferenceTier');
+  add(3,present(head.VisibleByDefaultFlag),'VisibleByDefaultFlag');
+
+  // IdentificationConfidence matters primarily for historical/archive/reference identification.
+  const refRelevant = Number(head.CurrentFlag||0)===0 ||
+    /archive|reference/i.test(String(head.ReferenceTier||'')) ||
+    /reference|historical/i.test(String(head.SourceStatus||''));
+  add(3,present(head.IdentificationConfidence),'IdentificationConfidence',refRelevant);
+
+  const score=possible ? Math.round((earned/possible)*100) : 0;
+  return {
+    score:Math.max(0,Math.min(100,score)),
+    missing:deductions.join('; ')||'No applicable-data deductions',
+    excluded:excluded.join(', ')||'None',
+    specCount:specs.length
+  };
 }
 function completenessTable(rows){
   if(!rows.length)return `<div class="quality-section"><h3>Heads missing DataCompletenessScore</h3><p>All heads currently have a score.</p></div>`;
-  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.CurrentFlag==1?'Current':'Historical'}</td><td>${r.SpecCount}</td><td><strong>${r.SuggestedScore}</strong></td><td>${esc(r.Deductions)}</td><td><button class="apply-score" data-headid="${esc(r.HeadID)}">Apply ${r.SuggestedScore}</button></td></tr>`).join('');
-  return `<div class="quality-section"><h3>Heads missing DataCompletenessScore (${rows.length})</h3><p>Suggested scores are deterministic and review-only. Current heads are prioritized, then lowest suggested score. Click Apply only after reviewing the deductions.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Status</th><th>Spec rows</th><th>Suggested</th><th>Why points were lost</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.CurrentFlag==1?'Current':'Historical'}</td><td>${r.SpecCount}</td><td><strong>${r.SuggestedScore}</strong></td><td>${esc(r.Deductions)}</td><td>${esc(r.NotApplicable)}</td></tr>`).join('');
+  return `<div class="quality-section"><h3>Heads missing DataCompletenessScore (${rows.length})</h3><p><strong>Diagnostic only in v0.4.2.</strong> Suggested scores are normalized against fields applicable to that head. AdapterFamily is not required unless the hosel is adjustable/adapter-based; bend guidance is scored only for irons/wedges. Notes and SpecMatrixCompleteFlag do not affect the score. Score-writing is intentionally disabled while we validate the rules.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Status</th><th>Spec rows</th><th>Provisional score</th><th>Actual data gaps</th><th>Not applicable / excluded</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
-async function applyCompletenessScore(headId){
-  const item=completenessReview.get(headId); if(!item||!session)return;
-  if(!confirm(`Set DataCompletenessScore for ${headId} to ${item.SuggestedScore}?`))return;
-  const {error}=await db.from('HeadDB').update({DataCompletenessScore:item.SuggestedScore}).eq('HeadID',headId);
-  if(error)return alert(`Update failed: ${error.message}`);
+function specMatrixTable(rows){
+  if(!rows.length)return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations</h3><p>No blank HeadDB flags currently meet the conservative field-completeness rule.</p></div>`;
+  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.SpecCount}</td><td>${esc(r.FieldsChecked)}</td><td>${r.CoveragePct}%</td><td><strong>Recommend Y</strong></td><td><button class="apply-matrix" data-headid="${esc(r.HeadID)}">Set flag to Y</button></td></tr>`).join('');
+  return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations (${rows.length})</h3><p>These HeadDB flags are blank, but every applicable field is populated on every ClubSpecs row currently stored. This is deliberately conservative: it validates the rows we have, not whether every possible OEM club/loft row exists. Each repair requires individual approval and updates the HeadDB flag plus its existing ClubSpecs rows.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Spec rows</th><th>Fields checked</th><th>Coverage</th><th>Recommendation</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+async function applySpecMatrixFlag(headId){
+  const item=specMatrixReview.get(headId); if(!item||!session)return;
+  if(!confirm(`Set SpecMatrixCompleteFlag = Y for ${headId} and its ${item.SpecCount} existing ClubSpecs row(s)?`))return;
+  // Keep the duplicated summary flag synchronized between HeadDB and existing ClubSpecs rows.
+  const specRes=await db.from('ClubSpecsDB').update({SpecMatrixCompleteFlag:'Y'}).eq('HeadID',headId);
+  if(specRes.error)return alert(`ClubSpecs update failed: ${specRes.error.message}`);
+  const headRes=await db.from('HeadDB').update({SpecMatrixCompleteFlag:'Y'}).eq('HeadID',headId);
+  if(headRes.error)return alert(`HeadDB update failed after ClubSpecs update: ${headRes.error.message}`);
   await runQualityAudit();
 }
 
@@ -561,7 +635,7 @@ async function runQualityAudit(){
   try{
     const [heads,specs,families,shafts,xrefs]=await Promise.all([
       fetchAll('HeadDB',HEAD_FIELDS.join(',')),
-      fetchAll('ClubSpecsDB','SpecID,HeadID,Loft,Lie,Length,SwingWeight,HoselSize'),
+      fetchAll('ClubSpecsDB','SpecID,HeadID,Loft,Lie,Length,SwingWeight,Bounce,Offset,HoselSize,SpecMatrixCompleteFlag'),
       fetchAll('ShaftFamilyDB','ShaftFamilyID,ShaftDBRecordCount,HasDetailedShaftDBRecord,ReferenceOnlyFlag'),
       fetchAll('ShaftDB','ShaftID,FamilyID'),
       fetchAll('OEM_Shaft_XRef','XRefID,HeadID,ShaftFamilyID')]);
@@ -574,21 +648,41 @@ async function runQualityAudit(){
     const dupMap=new Map();xrefs.forEach(x=>{const k=`${x.HeadID}\u0001${x.ShaftFamilyID}`;const a=dupMap.get(k)||[];a.push(x.XRefID);dupMap.set(k,a)});
     const duplicates=[...dupMap.entries()].filter(([,a])=>a.length>1).map(([k,a])=>{const [HeadID,ShaftFamilyID]=k.split('\u0001');return {HeadID,ShaftFamilyID,Count:a.length,XRefIDs:a.join(', ')};});
     const specsByHead=new Map(); specs.forEach(s=>{const a=specsByHead.get(s.HeadID)||[];a.push(s);specsByHead.set(s.HeadID,a)});
+
     const missingScore=heads.filter(h=>h.DataCompletenessScore===null||h.DataCompletenessScore===''||h.DataCompletenessScore===undefined).map(h=>{
-      const q=completenessScore(h,specsByHead.get(h.HeadID)||[]);return {...h,SuggestedScore:q.score,Deductions:q.missing,SpecCount:q.specCount};
+      const q=completenessScore(h,specsByHead.get(h.HeadID)||[]);
+      return {...h,SuggestedScore:q.score,Deductions:q.missing,NotApplicable:q.excluded,SpecCount:q.specCount};
     }).sort((a,b)=>Number(b.CurrentFlag||0)-Number(a.CurrentFlag||0)||a.SuggestedScore-b.SuggestedScore||Number(b.ReleaseYear||0)-Number(a.ReleaseYear||0)||String(a.HeadID).localeCompare(String(b.HeadID)));
     completenessReview=new Map(missingScore.map(r=>[r.HeadID,r]));
+
+    const matrixRecommendations=heads.filter(h=>!present(h.SpecMatrixCompleteFlag)).map(h=>{
+      const a=specAssessment(h,specsByHead.get(h.HeadID)||[]);
+      return {...h,SpecCount:a.specCount,FieldsChecked:a.keys.join(', '),CoveragePct:Math.round(a.coverage*100),RecommendY:a.recommendY};
+    }).filter(x=>x.RecommendY).sort((a,b)=>Number(b.CurrentFlag||0)-Number(a.CurrentFlag||0)||Number(b.ReleaseYear||0)-Number(a.ReleaseYear||0)||String(a.HeadID).localeCompare(String(b.HeadID)));
+    specMatrixReview=new Map(matrixRecommendations.map(r=>[r.HeadID,r]));
+
     const issueTotal=orphanHead.length+orphanFamily.length+shaftOrphans.length+mismatches.length+duplicates.length;
-    $('qualityCards').innerHTML=[qualityCard('XRef → missing Head',orphanHead.length),qualityCard('XRef → missing Family',orphanFamily.length),qualityCard('Shaft → missing Family',shaftOrphans.length),qualityCard('Family count mismatches',mismatches.length),qualityCard('Duplicate Head + Family XRefs',duplicates.length),qualityCard('Heads missing completeness score',missingScore.length)].join('');
+    $('qualityCards').innerHTML=[
+      qualityCard('XRef → missing Head',orphanHead.length),
+      qualityCard('XRef → missing Family',orphanFamily.length),
+      qualityCard('Shaft → missing Family',shaftOrphans.length),
+      qualityCard('Family count mismatches',mismatches.length),
+      qualityCard('Duplicate Head + Family XRefs',duplicates.length),
+      qualityCard('Heads missing completeness score',missingScore.length),
+      qualityCard('Blank matrix flags repairable',matrixRecommendations.length)
+    ].join('');
     $('qualityDetails').innerHTML=
       qualityTable('Orphaned XRef heads','OEM shaft relationships whose HeadID is absent from HeadDB.',orphanHead,['XRefID','HeadID','ShaftFamilyID'])+
       qualityTable('Orphaned XRef families','OEM shaft relationships whose ShaftFamilyID is absent from ShaftFamilyDB.',orphanFamily,['XRefID','HeadID','ShaftFamilyID'])+
       qualityTable('Orphaned ShaftDB families','Detailed shaft rows whose FamilyID is absent from ShaftFamilyDB.',shaftOrphans,['ShaftID','FamilyID'])+
       qualityTable('Shaft family count mismatches','Stored ShaftDBRecordCount compared with the live detailed-shaft count.',mismatches,['ShaftFamilyID','StoredCount','ActualCount'])+
       qualityTable('Duplicate Head + Shaft Family relationships','Multiple XRef rows for the same HeadID and ShaftFamilyID; review rather than auto-delete.',duplicates,['HeadID','ShaftFamilyID','Count','XRefIDs'])+
+      specMatrixTable(matrixRecommendations)+
       completenessTable(missingScore);
-    $('qualityDetails').querySelectorAll('.apply-score').forEach(b=>b.addEventListener('click',()=>applyCompletenessScore(b.dataset.headid)));
-    $('qualitySummary').textContent=issueTotal===0?`Audit complete: relational integrity is clean. ${missingScore.length} head completeness score(s) await review.`:`Audit complete: ${issueTotal} relational review item(s) found. ${missingScore.length} head completeness score(s) await review. No data was changed.`;
+    $('qualityDetails').querySelectorAll('.apply-matrix').forEach(b=>b.addEventListener('click',()=>applySpecMatrixFlag(b.dataset.headid)));
+    $('qualitySummary').textContent=issueTotal===0
+      ?`Audit complete: relational integrity is clean. ${matrixRecommendations.length} blank SpecMatrixCompleteFlag value(s) have conservative repair recommendations; ${missingScore.length} completeness score(s) remain diagnostic only.`
+      :`Audit complete: ${issueTotal} relational review item(s) found. ${matrixRecommendations.length} matrix-flag repair recommendation(s); ${missingScore.length} completeness score(s) remain diagnostic only.`;
   }catch(e){showError('qualitySummary',e)}
 }
 

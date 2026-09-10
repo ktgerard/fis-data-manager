@@ -1,3 +1,29 @@
+# FIS Data Manager Phase 2C — v0.4.2
+
+## Data-quality rule refinement
+
+v0.4.2 is deliberately conservative. It does not bulk-repair data and it disables writing suggested DataCompletenessScore values while the scoring model is being validated.
+
+### Changes
+- Completeness scoring is now **applicability-aware** and normalized only across applicable fields.
+- `AdapterFamily` is scored only when the head already has an adapter value or `HoselType` indicates an adjustable / adapter-based hosel. Conventional bonded irons and wedges are not penalized.
+- Bend guidance is scored only for irons and wedges.
+- `Notes` is optional and no longer affects completeness.
+- `SpecMatrixCompleteFlag` is treated as derived maintenance metadata and no longer affects the completeness score.
+- ClubSpecs coverage uses repair-oriented applicable fields: Loft, Lie, Length, SwingWeight, HoselSize, plus Bounce for wedges.
+- A new **SpecMatrixCompleteFlag recommendations** queue finds blank HeadDB flags where every applicable field on every existing ClubSpecs row is populated.
+- Matrix recommendations are conservative: they validate the rows currently stored; they do **not** claim that every possible OEM club/loft row has been captured.
+- Each matrix repair requires individual approval. Approved repairs set `SpecMatrixCompleteFlag = Y` on HeadDB and the existing ClubSpecs rows for that HeadID.
+- Completeness score writing is intentionally disabled in v0.4.2; provisional scores remain visible for rule validation.
+
+### Suggested validation cases
+Start with `TM|2025|P790|||IRON`, then inspect at least one wedge, driver, fairway and hybrid before approving scores as authoritative.
+
+### Deployment
+No Supabase schema change is required. Overlay the web files on the existing Data Manager deployment. `config.js` is intentionally excluded from this package.
+
+---
+
 # FIS Data Manager — Phase 2C v0.1
 
 This is a separate administration PWA for the Fitting Intelligence System. It does **not** modify or replace the production CRG, SRT, OEM Shaft Reference, Adapter Reference, or Specifications PWAs.
