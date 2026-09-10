@@ -97,3 +97,24 @@ The family seed was reconciled against the current 2,882-row ShaftDB: detailed-r
 3. Upload the v0.4.0 web files to the Data Manager repo **without replacing your existing `config.js`**. This ZIP does not contain `config.js`.
 4. Sign in and run **Data Quality → Run relationship audit**.
 5. Review flagged rows before making any cleanup changes.
+
+## v0.4.1 — Completeness Work Queue + Reviewed Cleanup
+
+- Adds a deterministic, review-only `DataCompletenessScore` calculator to Data Quality.
+- Scores are based on 100 available points across identity/lifecycle (25), repair-critical head data (25), live ClubSpecs coverage (35), and reference/identification metadata (15).
+- The work queue shows the suggested score, live spec-row count, and the exact fields/coverage costing points.
+- Current heads are prioritized first, then lowest suggested score; no value is written until **Apply** is clicked for that individual head.
+- Adds `sql/007_cleanup_known_quality_items.sql` to remove the approved `TM|2026|TEST|||IRON` test head (and any children) plus the four reviewed duplicate Mizuno/Dynamic Gold XRef rows.
+- The retained duplicate-pair rows are `OEMX|01487`, `OEMX|01497`, `OEMX|01559`, and `OEMX|01569` because they preserve the richer or equivalent preferred source metadata.
+- `config.js` remains excluded from the release package.
+
+### Upgrade from v0.4.0
+1. Export a full backup.
+2. Run `sql/007_cleanup_known_quality_items.sql` in Supabase SQL Editor.
+3. Upload the v0.4.1 web files over the existing Data Manager repo; keep your existing `config.js`.
+4. Run **Data Quality → Run data quality audit**. The relational review count should be zero.
+5. Review suggested head completeness scores and apply them individually as appropriate. The calculator never bulk-writes scores.
+
+
+## v0.4.1a hotfix
+Fixed Full FIS JSON Backup callback argument handling. No schema or data changes.

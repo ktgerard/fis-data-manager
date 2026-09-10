@@ -510,17 +510,58 @@ async function commitImport(){
 }
 
 function qualityCard(label,value){const issue=Number(value)>0?' issue':'';return `<div class="quality-card${issue}"><strong>${value}</strong><span>${label}</span></div>`;}
+function esc(v){return String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));}
 function qualityTable(title,description,rows,cols){
   if(!rows.length)return `<div class="quality-section"><h3>${title}</h3><p>${description} <strong>None found.</strong></p></div>`;
-  const body=rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${String(r[c]??'').replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]))}</td>`).join('')}</tr>`).join('');
-  return `<div class="quality-section"><h3>${title} (${rows.length})</h3><p>${description}${rows.length>100?' Showing first 100.':''}</p><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+  const body=rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}</tr>`).join('');
+  return `<div class="quality-section"><h3>${title} (${rows.length})</h3><p>${description}${rows.length>100?' Showing first 100.':''}</p><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
+
+let completenessReview = new Map();
+function present(v){return !(v===null||v===undefined||String(v).trim()==='');}
+function completenessScore(head,specRows){
+  let score=0; const missing=[]; const add=(pts,ok,label)=>{if(ok)score+=pts;else missing.push(`${label} (-${pts})`);};
+  // 25 points: core identification / lifecycle.
+  add(5,present(head.OEM),'OEM'); add(5,present(head.Model),'Model'); add(5,present(head.ReleaseYear),'ReleaseYear');
+  add(5,present(head.ClubType),'ClubType'); add(5,present(head.CurrentFlag)&&present(head.RecordStatus),'Current/Record status');
+  // 25 points: service/repair-critical head data.
+  add(10,present(head.HoselSizeDefault),'HoselSizeDefault'); add(5,present(head.HoselType),'HoselType');
+  add(4,present(head.AdapterFamily),'AdapterFamily'); add(3,present(head.BendRisk)||present(head.BendNotes),'Bend guidance'); add(3,present(head.SourceStatus),'SourceStatus');
+  // 35 points: actual ClubSpecs coverage.
+  const specs=specRows||[]; add(10,specs.length>0,'ClubSpecs rows');
+  if(specs.length){
+    const keys=['Loft','Lie','Length','SwingWeight','HoselSize'];
+    let hit=0,total=specs.length*keys.length; specs.forEach(r=>keys.forEach(k=>{if(present(r[k]))hit++;}));
+    const pts=Math.round(20*(hit/total)); score+=pts; if(pts<20)missing.push(`ClubSpecs field coverage (-${20-pts})`);
+  }else missing.push('ClubSpecs field coverage (-20)');
+  add(5,String(head.SpecMatrixCompleteFlag||'').toUpperCase()==='Y','SpecMatrixCompleteFlag');
+  // 15 points: reference / identification metadata.
+  add(3,present(head.ReferenceTier),'ReferenceTier'); add(3,present(head.VisibleByDefaultFlag),'VisibleByDefaultFlag');
+  add(3,present(head.IdentificationConfidence),'IdentificationConfidence'); add(3,present(head.Notes),'Notes');
+  add(3,present(head.ModelCategory)||present(head.TargetPlayer),'ModelCategory/TargetPlayer');
+  score=Math.max(0,Math.min(100,score));
+  return {score,missing:missing.join('; ')||'No deductions',specCount:specs.length};
+}
+function completenessTable(rows){
+  if(!rows.length)return `<div class="quality-section"><h3>Heads missing DataCompletenessScore</h3><p>All heads currently have a score.</p></div>`;
+  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.CurrentFlag==1?'Current':'Historical'}</td><td>${r.SpecCount}</td><td><strong>${r.SuggestedScore}</strong></td><td>${esc(r.Deductions)}</td><td><button class="apply-score" data-headid="${esc(r.HeadID)}">Apply ${r.SuggestedScore}</button></td></tr>`).join('');
+  return `<div class="quality-section"><h3>Heads missing DataCompletenessScore (${rows.length})</h3><p>Suggested scores are deterministic and review-only. Current heads are prioritized, then lowest suggested score. Click Apply only after reviewing the deductions.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Status</th><th>Spec rows</th><th>Suggested</th><th>Why points were lost</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+async function applyCompletenessScore(headId){
+  const item=completenessReview.get(headId); if(!item||!session)return;
+  if(!confirm(`Set DataCompletenessScore for ${headId} to ${item.SuggestedScore}?`))return;
+  const {error}=await db.from('HeadDB').update({DataCompletenessScore:item.SuggestedScore}).eq('HeadID',headId);
+  if(error)return alert(`Update failed: ${error.message}`);
+  await runQualityAudit();
+}
+
 async function runQualityAudit(){
   if(!session)return;
-  $('qualitySummary').textContent='Reading relational tables…';$('qualityCards').innerHTML='';$('qualityDetails').innerHTML='';
+  $('qualitySummary').textContent='Reading relational and completeness data…';$('qualityCards').innerHTML='';$('qualityDetails').innerHTML='';
   try{
-    const [heads,families,shafts,xrefs]=await Promise.all([
-      fetchAll('HeadDB','HeadID,OEM,Model,ReleaseYear,DataCompletenessScore'),
+    const [heads,specs,families,shafts,xrefs]=await Promise.all([
+      fetchAll('HeadDB',HEAD_FIELDS.join(',')),
+      fetchAll('ClubSpecsDB','SpecID,HeadID,Loft,Lie,Length,SwingWeight,HoselSize'),
       fetchAll('ShaftFamilyDB','ShaftFamilyID,ShaftDBRecordCount,HasDetailedShaftDBRecord,ReferenceOnlyFlag'),
       fetchAll('ShaftDB','ShaftID,FamilyID'),
       fetchAll('OEM_Shaft_XRef','XRefID,HeadID,ShaftFamilyID')]);
@@ -532,7 +573,11 @@ async function runQualityAudit(){
     const mismatches=families.filter(f=>Number(f.ShaftDBRecordCount||0)!==(actual.get(f.ShaftFamilyID)||0)).map(f=>({ShaftFamilyID:f.ShaftFamilyID,StoredCount:f.ShaftDBRecordCount,ActualCount:actual.get(f.ShaftFamilyID)||0}));
     const dupMap=new Map();xrefs.forEach(x=>{const k=`${x.HeadID}\u0001${x.ShaftFamilyID}`;const a=dupMap.get(k)||[];a.push(x.XRefID);dupMap.set(k,a)});
     const duplicates=[...dupMap.entries()].filter(([,a])=>a.length>1).map(([k,a])=>{const [HeadID,ShaftFamilyID]=k.split('\u0001');return {HeadID,ShaftFamilyID,Count:a.length,XRefIDs:a.join(', ')};});
-    const missingScore=heads.filter(h=>h.DataCompletenessScore===null||h.DataCompletenessScore===''||h.DataCompletenessScore===undefined);
+    const specsByHead=new Map(); specs.forEach(s=>{const a=specsByHead.get(s.HeadID)||[];a.push(s);specsByHead.set(s.HeadID,a)});
+    const missingScore=heads.filter(h=>h.DataCompletenessScore===null||h.DataCompletenessScore===''||h.DataCompletenessScore===undefined).map(h=>{
+      const q=completenessScore(h,specsByHead.get(h.HeadID)||[]);return {...h,SuggestedScore:q.score,Deductions:q.missing,SpecCount:q.specCount};
+    }).sort((a,b)=>Number(b.CurrentFlag||0)-Number(a.CurrentFlag||0)||a.SuggestedScore-b.SuggestedScore||Number(b.ReleaseYear||0)-Number(a.ReleaseYear||0)||String(a.HeadID).localeCompare(String(b.HeadID)));
+    completenessReview=new Map(missingScore.map(r=>[r.HeadID,r]));
     const issueTotal=orphanHead.length+orphanFamily.length+shaftOrphans.length+mismatches.length+duplicates.length;
     $('qualityCards').innerHTML=[qualityCard('XRef → missing Head',orphanHead.length),qualityCard('XRef → missing Family',orphanFamily.length),qualityCard('Shaft → missing Family',shaftOrphans.length),qualityCard('Family count mismatches',mismatches.length),qualityCard('Duplicate Head + Family XRefs',duplicates.length),qualityCard('Heads missing completeness score',missingScore.length)].join('');
     $('qualityDetails').innerHTML=
@@ -541,8 +586,9 @@ async function runQualityAudit(){
       qualityTable('Orphaned ShaftDB families','Detailed shaft rows whose FamilyID is absent from ShaftFamilyDB.',shaftOrphans,['ShaftID','FamilyID'])+
       qualityTable('Shaft family count mismatches','Stored ShaftDBRecordCount compared with the live detailed-shaft count.',mismatches,['ShaftFamilyID','StoredCount','ActualCount'])+
       qualityTable('Duplicate Head + Shaft Family relationships','Multiple XRef rows for the same HeadID and ShaftFamilyID; review rather than auto-delete.',duplicates,['HeadID','ShaftFamilyID','Count','XRefIDs'])+
-      qualityTable('Heads missing DataCompletenessScore','Completeness work queue; these are not relational-integrity failures.',missingScore,['HeadID','OEM','Model','ReleaseYear']);
-    $('qualitySummary').textContent=issueTotal===0?'Relationship audit complete: core relational integrity is clean. Review completeness items separately.':`Relationship audit complete: ${issueTotal} relational review item(s) found. No data was changed.`;
+      completenessTable(missingScore);
+    $('qualityDetails').querySelectorAll('.apply-score').forEach(b=>b.addEventListener('click',()=>applyCompletenessScore(b.dataset.headid)));
+    $('qualitySummary').textContent=issueTotal===0?`Audit complete: relational integrity is clean. ${missingScore.length} head completeness score(s) await review.`:`Audit complete: ${issueTotal} relational review item(s) found. ${missingScore.length} head completeness score(s) await review. No data was changed.`;
   }catch(e){showError('qualitySummary',e)}
 }
 
@@ -556,7 +602,7 @@ async function exportCSV(table){
   $('backupStatus').textContent=`Reading ${table}…`;try{const rows=await fetchAll(table),fields=fieldsFor(table);const text='\ufeff'+[fields.join(','),...rows.map(r=>fields.map(f=>csvCell(r[f])).join(','))].join('\r\n');download(`${table}_${timestamp()}.csv`,text,'text/csv;charset=utf-8');$('backupStatus').textContent=`Exported ${rows.length} ${table} rows.`;}catch(e){showError('backupStatus',e)}
 }
 async function fullBackup(){
-  $('backupStatus').textContent='Reading full database backup…';try{const tables=['HeadDB','ClubSpecsDB','ShaftDB','ShaftFamilyDB','OEM_Shaft_XRef'];const data=await Promise.all(tables.map(fetchAll));const payload=Object.fromEntries(tables.map((t,i)=>[t,data[i]]));const backup={format:'FIS-Phase2C-Backup',version:3,exportedAt:new Date().toISOString(),tables:payload};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${data.map((r,i)=>`${r.length} ${tables[i]}`).join(' + ')}.`;}catch(e){showError('backupStatus',e)}
+  $('backupStatus').textContent='Reading full database backup…';try{const tables=['HeadDB','ClubSpecsDB','ShaftDB','ShaftFamilyDB','OEM_Shaft_XRef'];const data=await Promise.all(tables.map(t=>fetchAll(t)));const payload=Object.fromEntries(tables.map((t,i)=>[t,data[i]]));const backup={format:'FIS-Phase2C-Backup',version:3,exportedAt:new Date().toISOString(),tables:payload};download(`FIS_Database_Backup_${timestamp()}.json`,JSON.stringify(backup,null,2),'application/json');$('backupStatus').textContent=`Backup exported: ${data.map((r,i)=>`${r.length} ${tables[i]}`).join(' + ')}.`;}catch(e){showError('backupStatus',e)}
 }
 
 
