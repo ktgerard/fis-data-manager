@@ -610,9 +610,55 @@ function completenessScore(head,specRows){
 }
 function completenessTable(rows){
   if(!rows.length)return `<div class="quality-section"><h3>Heads missing DataCompletenessScore</h3><p>All heads currently have a score.</p></div>`;
-  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.CurrentFlag==1?'Current':'Historical'}</td><td>${r.SpecCount}</td><td><strong>${r.SuggestedScore}</strong></td><td>${esc(r.Deductions)}</td><td>${esc(r.NotApplicable)}</td></tr>`).join('');
-  return `<div class="quality-section"><h3>Heads missing DataCompletenessScore (${rows.length})</h3><p><strong>Diagnostic only in v0.4.2.</strong> Suggested scores are normalized against fields applicable to that head. AdapterFamily is not required unless the hosel is adjustable/adapter-based; bend guidance is scored only for irons/wedges. Notes and SpecMatrixCompleteFlag do not affect the score. Score-writing is intentionally disabled while we validate the rules.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Status</th><th>Spec rows</th><th>Provisional score</th><th>Actual data gaps</th><th>Not applicable / excluded</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+  const scores=rows.map(r=>Number(r.SuggestedScore||0));
+  const minScore=Math.min(...scores), maxScore=Math.max(...scores);
+  const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.CurrentFlag==1?'Current':'Historical'}</td><td>${r.SpecCount}</td><td><strong>${r.SuggestedScore}</strong></td><td>${esc(r.Deductions)}</td><td>${esc(r.NotApplicable)}</td><td><button class="apply-score" data-headid="${esc(r.HeadID)}">Apply</button></td></tr>`).join('');
+  return `<div class="quality-section"><h3>Heads missing DataCompletenessScore (${rows.length})</h3><p>Scores use the reviewed v0.4.2 applicability-aware rules. Only <code>HeadDB.DataCompletenessScore</code> is written; no technical/spec data is changed.</p><div class="toolbar" style="margin:10px 0"><button id="applyAllScores">Apply all ${rows.length} reviewed scores</button><span style="margin-left:10px">Range: ${minScore}–${maxScore}</span></div><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Status</th><th>Spec rows</th><th>Score</th><th>Actual data gaps</th><th>Not applicable / excluded</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
+
+async function applyCompletenessScore(headId){
+  const item=completenessReview.get(headId);
+  if(!item||!session)return;
+  if(!confirm(`Apply DataCompletenessScore = ${item.SuggestedScore} to ${headId}?\n\nOnly the score field will be changed.`))return;
+  const res=await db.from('HeadDB').update({DataCompletenessScore:item.SuggestedScore}).eq('HeadID',headId);
+  if(res.error)return alert(`Score update failed: ${res.error.message}`);
+  await runQualityAudit();
+}
+
+async function applyAllCompletenessScores(){
+  const rows=[...completenessReview.values()];
+  if(!rows.length)return;
+  const scores=rows.map(r=>Number(r.SuggestedScore||0));
+  const minScore=Math.min(...scores), maxScore=Math.max(...scores);
+  const currentCount=rows.filter(r=>Number(r.CurrentFlag||0)===1).length;
+  const historicalCount=rows.length-currentCount;
+  const ok=confirm(
+    `Apply reviewed v0.4.2 completeness scores to ${rows.length} HeadDB record(s)?\n\n`+
+    `Score range: ${minScore}–${maxScore}\nCurrent: ${currentCount}\nHistorical: ${historicalCount}\n\n`+
+    `This writes ONLY DataCompletenessScore. No HeadDB technical fields or ClubSpecs data will be changed.\n\n`+
+    `Continue?`
+  );
+  if(!ok)return;
+
+  const btn=$('applyAllScores');
+  if(btn){btn.disabled=true;btn.textContent='Applying scores…';}
+  let applied=0;
+  try{
+    // Deliberately update one keyed record at a time. This is slower than a bulk upsert,
+    // but avoids replacing any fields other than DataCompletenessScore.
+    for(const item of rows){
+      const res=await db.from('HeadDB').update({DataCompletenessScore:item.SuggestedScore}).eq('HeadID',item.HeadID);
+      if(res.error)throw new Error(`${item.HeadID}: ${res.error.message}`);
+      applied++;
+    }
+    alert(`Applied ${applied} completeness score(s). Running a fresh audit now.`);
+    await runQualityAudit();
+  }catch(e){
+    alert(`Stopped after ${applied} successful update(s).\n\n${e.message}\n\nRun the audit again to see which records still need scores.`);
+    await runQualityAudit();
+  }
+}
+
 function specMatrixTable(rows){
   if(!rows.length)return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations</h3><p>No blank HeadDB flags currently meet the conservative field-completeness rule.</p></div>`;
   const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.SpecCount}</td><td>${esc(r.FieldsChecked)}</td><td>${r.CoveragePct}%</td><td><strong>Recommend Y</strong></td><td><button class="apply-matrix" data-headid="${esc(r.HeadID)}">Set flag to Y</button></td></tr>`).join('');
@@ -680,9 +726,11 @@ async function runQualityAudit(){
       specMatrixTable(matrixRecommendations)+
       completenessTable(missingScore);
     $('qualityDetails').querySelectorAll('.apply-matrix').forEach(b=>b.addEventListener('click',()=>applySpecMatrixFlag(b.dataset.headid)));
+    $('qualityDetails').querySelectorAll('.apply-score').forEach(b=>b.addEventListener('click',()=>applyCompletenessScore(b.dataset.headid)));
+    if($('applyAllScores')) $('applyAllScores').addEventListener('click',applyAllCompletenessScores);
     $('qualitySummary').textContent=issueTotal===0
-      ?`Audit complete: relational integrity is clean. ${matrixRecommendations.length} blank SpecMatrixCompleteFlag value(s) have conservative repair recommendations; ${missingScore.length} completeness score(s) remain diagnostic only.`
-      :`Audit complete: ${issueTotal} relational review item(s) found. ${matrixRecommendations.length} matrix-flag repair recommendation(s); ${missingScore.length} completeness score(s) remain diagnostic only.`;
+      ?`Audit complete: relational integrity is clean. ${matrixRecommendations.length} blank SpecMatrixCompleteFlag value(s) have conservative repair recommendations; ${missingScore.length} completeness score(s) remain to be applied.`
+      :`Audit complete: ${issueTotal} relational review item(s) found. ${matrixRecommendations.length} matrix-flag repair recommendation(s); ${missingScore.length} completeness score(s) remain to be applied.`;
   }catch(e){showError('qualitySummary',e)}
 }
 

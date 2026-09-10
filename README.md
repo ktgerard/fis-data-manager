@@ -1,3 +1,21 @@
+# FIS Data Manager Phase 2C — v0.4.3
+
+## Controlled application of reviewed completeness scores
+
+This release keeps the v0.4.2 scoring rules unchanged and enables writing the reviewed results to `HeadDB.DataCompletenessScore`.
+
+### Safeguards
+- Individual **Apply** action remains available per head.
+- **Apply all reviewed scores** shows record count, score range, and current/historical counts before confirmation.
+- Score application updates only `DataCompletenessScore`; it does not overwrite other HeadDB fields or any ClubSpecs data.
+- Batch updates are intentionally keyed one record at a time. If any update fails, processing stops, reports how many succeeded, and reruns the audit so the remaining queue is visible.
+- A successful batch immediately reruns the Data Quality audit.
+- SpecMatrixCompleteFlag recommendations remain a separate, individually approved repair path.
+- No Supabase schema change is required.
+- `config.js` remains excluded from the deployment package.
+
+---
+
 # FIS Data Manager Phase 2C — v0.4.2
 
 ## Data-quality rule refinement
