@@ -662,8 +662,39 @@ async function applyAllCompletenessScores(){
 function specMatrixTable(rows){
   if(!rows.length)return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations</h3><p>No blank HeadDB flags currently meet the conservative field-completeness rule.</p></div>`;
   const body=rows.slice(0,150).map(r=>`<tr><td>${esc(r.HeadID)}</td><td>${esc(r.OEM)}</td><td>${esc(r.Model)}</td><td>${esc(r.ReleaseYear)}</td><td>${r.SpecCount}</td><td>${esc(r.FieldsChecked)}</td><td>${r.CoveragePct}%</td><td><strong>Recommend Y</strong></td><td><button class="apply-matrix" data-headid="${esc(r.HeadID)}">Set flag to Y</button></td></tr>`).join('');
-  return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations (${rows.length})</h3><p>These HeadDB flags are blank, but every applicable field is populated on every ClubSpecs row currently stored. This is deliberately conservative: it validates the rows we have, not whether every possible OEM club/loft row exists. Each repair requires individual approval and updates the HeadDB flag plus its existing ClubSpecs rows.</p><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Spec rows</th><th>Fields checked</th><th>Coverage</th><th>Recommendation</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+  return `<div class="quality-section"><h3>SpecMatrixCompleteFlag recommendations (${rows.length})</h3><p>These HeadDB flags are blank, but every applicable field is populated on every ClubSpecs row currently stored. You have reviewed this rule manually; v0.4.4 adds a controlled batch action. Approved repairs update only <code>SpecMatrixCompleteFlag</code> on HeadDB and the existing ClubSpecs rows.</p><div class="toolbar" style="margin:10px 0"><button id="applyAllMatrixFlags">Apply all ${rows.length} reviewed matrix flags</button></div><div class="table-wrap"><table><thead><tr><th>HeadID</th><th>OEM</th><th>Model</th><th>Year</th><th>Spec rows</th><th>Fields checked</th><th>Coverage</th><th>Recommendation</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
+
+async function applyAllSpecMatrixFlags(){
+  const rows=[...specMatrixReview.values()];
+  if(!rows.length)return;
+  const totalSpecs=rows.reduce((n,r)=>n+Number(r.SpecCount||0),0);
+  const ok=confirm(
+    `Apply SpecMatrixCompleteFlag = Y to ${rows.length} reviewed HeadDB record(s)?\n\n`+
+    `Existing ClubSpecs rows to synchronize: ${totalSpecs}\n\n`+
+    `Only SpecMatrixCompleteFlag will be changed in HeadDB and ClubSpecsDB.\n\nContinue?`
+  );
+  if(!ok)return;
+
+  const btn=$('applyAllMatrixFlags');
+  if(btn){btn.disabled=true;btn.textContent='Applying matrix flags…';}
+  let applied=0;
+  try{
+    for(const item of rows){
+      const specRes=await db.from('ClubSpecsDB').update({SpecMatrixCompleteFlag:'Y'}).eq('HeadID',item.HeadID);
+      if(specRes.error)throw new Error(`${item.HeadID} ClubSpecsDB: ${specRes.error.message}`);
+      const headRes=await db.from('HeadDB').update({SpecMatrixCompleteFlag:'Y'}).eq('HeadID',item.HeadID);
+      if(headRes.error)throw new Error(`${item.HeadID} HeadDB: ${headRes.error.message}`);
+      applied++;
+    }
+    alert(`Applied ${applied} matrix flag repair(s). Running a fresh audit now.`);
+    await runQualityAudit();
+  }catch(e){
+    alert(`Stopped after ${applied} successful head repair(s).\n\n${e.message}\n\nRun the audit again to review any remaining recommendations.`);
+    await runQualityAudit();
+  }
+}
+
 async function applySpecMatrixFlag(headId){
   const item=specMatrixReview.get(headId); if(!item||!session)return;
   if(!confirm(`Set SpecMatrixCompleteFlag = Y for ${headId} and its ${item.SpecCount} existing ClubSpecs row(s)?`))return;
@@ -728,6 +759,7 @@ async function runQualityAudit(){
     $('qualityDetails').querySelectorAll('.apply-matrix').forEach(b=>b.addEventListener('click',()=>applySpecMatrixFlag(b.dataset.headid)));
     $('qualityDetails').querySelectorAll('.apply-score').forEach(b=>b.addEventListener('click',()=>applyCompletenessScore(b.dataset.headid)));
     if($('applyAllScores')) $('applyAllScores').addEventListener('click',applyAllCompletenessScores);
+    if($('applyAllMatrixFlags')) $('applyAllMatrixFlags').addEventListener('click',applyAllSpecMatrixFlags);
     $('qualitySummary').textContent=issueTotal===0
       ?`Audit complete: relational integrity is clean. ${matrixRecommendations.length} blank SpecMatrixCompleteFlag value(s) have conservative repair recommendations; ${missingScore.length} completeness score(s) remain to be applied.`
       :`Audit complete: ${issueTotal} relational review item(s) found. ${matrixRecommendations.length} matrix-flag repair recommendation(s); ${missingScore.length} completeness score(s) remain to be applied.`;

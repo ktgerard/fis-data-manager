@@ -1,3 +1,23 @@
+# FIS Data Manager Phase 2C — v0.4.4
+
+## Controlled batch application of reviewed matrix flags
+
+This release adds **Apply all reviewed matrix flags** to the Data Quality tab.
+
+### Safeguards
+- Shows the number of HeadDB records and total related ClubSpecs rows before confirmation.
+- Updates only `SpecMatrixCompleteFlag`.
+- Keeps HeadDB and existing ClubSpecs rows synchronized for each HeadID.
+- Processes one reviewed head at a time.
+- Stops on the first error, reports how many succeeded, and reruns the audit.
+- Successful completion reruns the audit immediately.
+- Individual matrix repair buttons remain available.
+- Completeness scoring/application logic is unchanged from v0.4.3.
+- No Supabase schema change is required.
+- `config.js` remains excluded.
+
+---
+
 # FIS Data Manager Phase 2C — v0.4.3
 
 ## Controlled application of reviewed completeness scores
