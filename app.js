@@ -198,10 +198,18 @@ function renderTable(id,rows,cols,table){
     const edit=document.createElement('button');edit.textContent='Edit';edit.onclick=()=>openEditor(table,row,false);a.appendChild(edit);
     if(table==='HeadDB'){
       const specs=document.createElement('button'); specs.textContent='Specs'; specs.className='secondary'; specs.onclick=()=>openSpecsFor(row.HeadID); a.appendChild(specs);
+      const xrefs=document.createElement('button'); xrefs.textContent='OEM Shafts'; xrefs.className='secondary'; xrefs.onclick=()=>openXrefsForHead(row.HeadID); a.appendChild(xrefs);
       if(Number(row.CurrentFlag)!==0){const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateHead(row);a.appendChild(deact);}
       const del=document.createElement('button');del.textContent='Delete';del.className='danger';del.title='Permanently delete only when no ClubSpecs rows reference this head';del.onclick=()=>deleteHead(row);a.appendChild(del);
     } else if(table==='ShaftDB'){
+      const fam=document.createElement('button');fam.textContent='Family';fam.className='secondary';fam.onclick=()=>openFamily(row.FamilyID);a.appendChild(fam);
       if(Number(row.CurrentFlag)!==0){const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateShaft(row);a.appendChild(deact);}
+    } else if(table==='ShaftFamilyDB'){
+      const details=document.createElement('button');details.textContent='Shafts';details.className='secondary';details.onclick=()=>openShaftsForFamily(row.ShaftFamilyID);a.appendChild(details);
+      const heads=document.createElement('button');heads.textContent='Heads';heads.className='secondary';heads.onclick=()=>openXrefsForFamily(row.ShaftFamilyID);a.appendChild(heads);
+    } else if(table==='OEM_Shaft_XRef'){
+      const head=document.createElement('button');head.textContent='Head';head.className='secondary';head.onclick=()=>openHead(row.HeadID);a.appendChild(head);
+      const fam=document.createElement('button');fam.textContent='Family';fam.className='secondary';fam.onclick=()=>openFamily(row.ShaftFamilyID);a.appendChild(fam);
     }
     td.appendChild(a);r.appendChild(td);tb.appendChild(r);
   }); el.appendChild(tb);
@@ -212,6 +220,13 @@ function openSpecsFor(headId){
   rememberHeadID(headId);
   document.querySelector('[data-tab="specs"]').click(); $('specHeadFilter').value=headId; pages.ClubSpecsDB=0; loadSpecs();
 }
+
+function activateTab(name){document.querySelector(`[data-tab="${name}"]`).click();}
+function openXrefsForHead(headId){activateTab('xref');$('xrefHeadFilter').value=headId;$('xrefSearch').value='';pages.OEM_Shaft_XRef=0;loadXrefs();}
+function openXrefsForFamily(familyId){activateTab('xref');$('xrefHeadFilter').value='';$('xrefSearch').value=familyId;pages.OEM_Shaft_XRef=0;loadXrefs();}
+function openShaftsForFamily(familyId){activateTab('shafts');$('shaftSearch').value=familyId;pages.ShaftDB=0;loadShafts();}
+function openFamily(familyId){activateTab('families');$('familySearch').value=familyId;pages.ShaftFamilyDB=0;loadFamilies();}
+function openHead(headId){activateTab('heads');$('headSearch').value=headId;pages.HeadDB=0;loadHeads();}
 
 function fieldInput(field,value,isNew,table){
   const label=document.createElement('label'); label.textContent=field;
@@ -494,6 +509,43 @@ async function commitImport(){
   }catch(e){$('importErrors').textContent=`Import stopped after ${done} rows: ${e.message}\nRestore from a backup if you need an all-or-nothing rollback.`;}
 }
 
+function qualityCard(label,value){const issue=Number(value)>0?' issue':'';return `<div class="quality-card${issue}"><strong>${value}</strong><span>${label}</span></div>`;}
+function qualityTable(title,description,rows,cols){
+  if(!rows.length)return `<div class="quality-section"><h3>${title}</h3><p>${description} <strong>None found.</strong></p></div>`;
+  const body=rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${String(r[c]??'').replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]))}</td>`).join('')}</tr>`).join('');
+  return `<div class="quality-section"><h3>${title} (${rows.length})</h3><p>${description}${rows.length>100?' Showing first 100.':''}</p><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+async function runQualityAudit(){
+  if(!session)return;
+  $('qualitySummary').textContent='Reading relational tables…';$('qualityCards').innerHTML='';$('qualityDetails').innerHTML='';
+  try{
+    const [heads,families,shafts,xrefs]=await Promise.all([
+      fetchAll('HeadDB','HeadID,OEM,Model,ReleaseYear,DataCompletenessScore'),
+      fetchAll('ShaftFamilyDB','ShaftFamilyID,ShaftDBRecordCount,HasDetailedShaftDBRecord,ReferenceOnlyFlag'),
+      fetchAll('ShaftDB','ShaftID,FamilyID'),
+      fetchAll('OEM_Shaft_XRef','XRefID,HeadID,ShaftFamilyID')]);
+    const headIds=new Set(heads.map(x=>x.HeadID)), familyIds=new Set(families.map(x=>x.ShaftFamilyID));
+    const orphanHead=xrefs.filter(x=>!headIds.has(x.HeadID));
+    const orphanFamily=xrefs.filter(x=>!familyIds.has(x.ShaftFamilyID));
+    const shaftOrphans=shafts.filter(x=>x.FamilyID && !familyIds.has(x.FamilyID));
+    const actual=new Map();shafts.forEach(x=>{if(x.FamilyID)actual.set(x.FamilyID,(actual.get(x.FamilyID)||0)+1)});
+    const mismatches=families.filter(f=>Number(f.ShaftDBRecordCount||0)!==(actual.get(f.ShaftFamilyID)||0)).map(f=>({ShaftFamilyID:f.ShaftFamilyID,StoredCount:f.ShaftDBRecordCount,ActualCount:actual.get(f.ShaftFamilyID)||0}));
+    const dupMap=new Map();xrefs.forEach(x=>{const k=`${x.HeadID}\u0001${x.ShaftFamilyID}`;const a=dupMap.get(k)||[];a.push(x.XRefID);dupMap.set(k,a)});
+    const duplicates=[...dupMap.entries()].filter(([,a])=>a.length>1).map(([k,a])=>{const [HeadID,ShaftFamilyID]=k.split('\u0001');return {HeadID,ShaftFamilyID,Count:a.length,XRefIDs:a.join(', ')};});
+    const missingScore=heads.filter(h=>h.DataCompletenessScore===null||h.DataCompletenessScore===''||h.DataCompletenessScore===undefined);
+    const issueTotal=orphanHead.length+orphanFamily.length+shaftOrphans.length+mismatches.length+duplicates.length;
+    $('qualityCards').innerHTML=[qualityCard('XRef → missing Head',orphanHead.length),qualityCard('XRef → missing Family',orphanFamily.length),qualityCard('Shaft → missing Family',shaftOrphans.length),qualityCard('Family count mismatches',mismatches.length),qualityCard('Duplicate Head + Family XRefs',duplicates.length),qualityCard('Heads missing completeness score',missingScore.length)].join('');
+    $('qualityDetails').innerHTML=
+      qualityTable('Orphaned XRef heads','OEM shaft relationships whose HeadID is absent from HeadDB.',orphanHead,['XRefID','HeadID','ShaftFamilyID'])+
+      qualityTable('Orphaned XRef families','OEM shaft relationships whose ShaftFamilyID is absent from ShaftFamilyDB.',orphanFamily,['XRefID','HeadID','ShaftFamilyID'])+
+      qualityTable('Orphaned ShaftDB families','Detailed shaft rows whose FamilyID is absent from ShaftFamilyDB.',shaftOrphans,['ShaftID','FamilyID'])+
+      qualityTable('Shaft family count mismatches','Stored ShaftDBRecordCount compared with the live detailed-shaft count.',mismatches,['ShaftFamilyID','StoredCount','ActualCount'])+
+      qualityTable('Duplicate Head + Shaft Family relationships','Multiple XRef rows for the same HeadID and ShaftFamilyID; review rather than auto-delete.',duplicates,['HeadID','ShaftFamilyID','Count','XRefIDs'])+
+      qualityTable('Heads missing DataCompletenessScore','Completeness work queue; these are not relational-integrity failures.',missingScore,['HeadID','OEM','Model','ReleaseYear']);
+    $('qualitySummary').textContent=issueTotal===0?'Relationship audit complete: core relational integrity is clean. Review completeness items separately.':`Relationship audit complete: ${issueTotal} relational review item(s) found. No data was changed.`;
+  }catch(e){showError('qualitySummary',e)}
+}
+
 async function fetchAll(table,fields='*'){
   const out=[]; const idField=idFor(table); for(let from=0;;from+=1000){const {data,error}=await db.from(table).select(fields).order(idField).range(from,from+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break;}return out;
 }
@@ -646,6 +698,7 @@ function wire(){
   $('headSearchBtn').onclick=()=>{pages.HeadDB=0;loadHeads()}; $('headSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){$('headSearchBtn').click()}});
   $('specSearchBtn').onclick=()=>{pages.ClubSpecsDB=0;loadSpecs()}; $('specSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('specSearchBtn').click()});
   $('shaftSearchBtn').onclick=()=>{pages.ShaftDB=0;loadShafts()}; $('shaftSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('shaftSearchBtn').click()});
+  $('runQualityBtn').onclick=runQualityAudit;
   $('familySearchBtn').onclick=()=>{pages.ShaftFamilyDB=0;loadFamilies()};$('familySearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('familySearchBtn').click()});$('xrefSearchBtn').onclick=()=>{pages.OEM_Shaft_XRef=0;loadXrefs()};$('xrefSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('xrefSearchBtn').click()});
   $('newHeadBtn').onclick=()=>openEditor('HeadDB',{},true); $('newSpecBtn').onclick=()=>openEditor('ClubSpecsDB',{},true); $('newShaftBtn').onclick=()=>openEditor('ShaftDB',{},true); $('newFamilyBtn').onclick=()=>openEditor('ShaftFamilyDB',{},true); $('newXrefBtn').onclick=()=>openEditor('OEM_Shaft_XRef',{},true); $('saveRecordBtn').onclick=saveRecord;
   $('headPrev').onclick=()=>{pages.HeadDB=Math.max(0,pages.HeadDB-1);loadHeads()};$('headNext').onclick=()=>{pages.HeadDB++;loadHeads()};

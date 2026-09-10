@@ -82,3 +82,18 @@ Backup / Export now includes **Publish CRG Snapshot ZIP**. The publisher reads t
 5. Export a full FIS JSON backup.
 
 The family seed was reconciled against the current 2,882-row ShaftDB: detailed-record counts were refreshed and three current ShaftDB FamilyIDs missing from the Aug. 21 family file were added. Existing reference families were retained for XRef integrity.
+
+## v0.4.0 — Relationship Data Quality + Navigation
+
+- Adds a Data Quality tab that audits the full `HeadDB → OEM_Shaft_XRef → ShaftFamilyDB → ShaftDB` chain without changing data.
+- Flags orphaned XRef parents, orphaned ShaftDB families, stored-vs-live family count mismatches, duplicate HeadID + ShaftFamilyID relationships, and heads missing `DataCompletenessScore`.
+- Adds relationship navigation buttons among Heads, OEM XRefs, Shaft Families, and detailed Shafts.
+- Adds `sql/006_relationship_quality_fk.sql`, which adds the deferred `ShaftDB.FamilyID → ShaftFamilyDB.ShaftFamilyID` foreign key only if the live data has zero orphaned populated FamilyIDs.
+- `config.js` is intentionally excluded from this release ZIP. Keep the configured file already deployed in GitHub; `config.example.js` remains as the template.
+
+### Upgrade from v0.3.0
+1. Back up/export the live database.
+2. Run `sql/006_relationship_quality_fk.sql` in Supabase SQL Editor.
+3. Upload the v0.4.0 web files to the Data Manager repo **without replacing your existing `config.js`**. This ZIP does not contain `config.js`.
+4. Sign in and run **Data Quality → Run relationship audit**.
+5. Review flagged rows before making any cleanup changes.
