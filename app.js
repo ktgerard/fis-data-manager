@@ -1037,6 +1037,125 @@ async function publishShaftSnapshot(){
   finally{$('publishShaftBtn').disabled=!session;}
 }
 
+function srtJsonValue(field,v){
+  if(v==null) return '';
+  // Match the existing SRT contract: numeric database fields remain JSON numbers
+  // when populated; text remains text; blanks stay "".
+  if(NUMERIC.has(field)){
+    if(v==='') return '';
+    const n=Number(v);
+    return Number.isFinite(n)?n:'';
+  }
+  return String(v);
+}
+function projectSrtFields(row,fields){
+  const o={};
+  for(const f of fields) o[f]=srtJsonValue(f,row?.[f]);
+  return o;
+}
+function sortSrtShafts(rows){
+  return [...rows].sort((a,b)=>
+    String(a.OEM||'').localeCompare(String(b.OEM||''),undefined,{numeric:true}) ||
+    String(a.Series||'').localeCompare(String(b.Series||''),undefined,{numeric:true}) ||
+    String(a.Model||'').localeCompare(String(b.Model||''),undefined,{numeric:true}) ||
+    Number(a.Weight_g||0)-Number(b.Weight_g||0) ||
+    String(a.Flex||'').localeCompare(String(b.Flex||''),undefined,{numeric:true}) ||
+    Number(a.TipSize||0)-Number(b.TipSize||0) ||
+    String(a.ShaftID||'').localeCompare(String(b.ShaftID||''),undefined,{numeric:true})
+  );
+}
+function sortSrtHeads(rows){
+  return [...rows].sort((a,b)=>
+    String(a.OEM||'').localeCompare(String(b.OEM||''),undefined,{numeric:true}) ||
+    String(a.Model||'').localeCompare(String(b.Model||''),undefined,{numeric:true}) ||
+    String(a.Variant||'').localeCompare(String(b.Variant||''),undefined,{numeric:true}) ||
+    Number(a.ReleaseYear||0)-Number(b.ReleaseYear||0) ||
+    String(a.ClubType||'').localeCompare(String(b.ClubType||''),undefined,{numeric:true}) ||
+    String(a.HeadID||'').localeCompare(String(b.HeadID||''),undefined,{numeric:true})
+  );
+}
+async function publishSrtSnapshot(){
+  if(!session) return;
+  $('publishSrtBtn').disabled=true;
+  $('backupStatus').textContent='Building SRT snapshot from live database…';
+  try{
+    const [rawShafts,rawHeads,rawSpecs,rawFamilies]=await Promise.all([
+      fetchAll('ShaftDB'),fetchAll('HeadDB'),fetchAll('ClubSpecsDB'),fetchAll('ShaftFamilyDB')
+    ]);
+
+    const familyIds=new Set(rawFamilies.map(r=>String(r.ShaftFamilyID||'').trim()));
+    const shaftOrphans=rawShafts.filter(r=>String(r.FamilyID||'').trim()&&!familyIds.has(String(r.FamilyID||'').trim()));
+    if(shaftOrphans.length) throw new Error(`SRT publish stopped: ${shaftOrphans.length} ShaftDB row(s) reference a missing ShaftFamilyDB parent.`);
+
+    const allHeadIds=new Set(rawHeads.map(r=>String(r.HeadID||'').trim()));
+    const orphanSpecs=rawSpecs.filter(r=>!allHeadIds.has(String(r.HeadID||'').trim()));
+    if(orphanSpecs.length) throw new Error(`SRT publish stopped: ${orphanSpecs.length} ClubSpecsDB row(s) reference a missing HeadDB parent.`);
+
+    // Keep SRT head selectors aligned to the CRG operational-head rule:
+    // publish HeadDB records represented by at least one ClubSpecsDB row.
+    const operationalIds=new Set(rawSpecs.map(r=>String(r.HeadID||'').trim()));
+    const shafts=sortSrtShafts(rawShafts.map(r=>projectSrtFields(r,SHAFT_FIELDS)));
+    const heads=sortSrtHeads(rawHeads.filter(r=>operationalIds.has(String(r.HeadID||'').trim())).map(r=>projectSrtFields(r,HEAD_FIELDS)));
+
+    const defaults={
+      shaftType:'Iron',
+      headClubType:'Iron',
+      weightIntent:'Same',
+      flexIntent:'Same',
+      torqueIntent:'Same',
+      launchIntent:'Same',
+      spinIntent:'Same'
+    };
+
+    const payload={shafts,heads,dashboardDefaults:defaults};
+    const now=new Date();
+    const version={
+      version:'Phase 2C DB Snapshot',
+      sourceWorkbook:'Supabase FIS Data Manager',
+      sourceHeadWorkbook:'Supabase FIS Data Manager',
+      shaftRows:shafts.length,
+      headRows:heads.length,
+      generatedAt:now.toISOString().slice(0,10),
+      generatedAtUtc:now.toISOString(),
+      phase:'2C SRT Database Snapshot'
+    };
+
+    const dataJs=`window.FIS_DATA = ${JSON.stringify(payload,null,2)};\n`;
+    const readme=[
+      'FIS SRT Snapshot',
+      `Generated: ${now.toISOString()}`,
+      '',
+      'IMPORTANT: The deployed SRT currently loads data.js at runtime.',
+      'Replacing shaft_data.json by itself will NOT update the SRT.',
+      '',
+      'Deploy these files:',
+      '  data.js                         -> SRT repository root',
+      '  data/shaft_data.json            -> SRT data folder',
+      '  data/head_data.json             -> SRT data folder',
+      '  data/data_version.json          -> SRT data folder',
+      '',
+      `Shaft rows: ${shafts.length}`,
+      `Operational head rows: ${heads.length}`,
+      '',
+      'The JSON files mirror the embedded arrays in data.js.',
+      'The root-level duplicate shaft_data.json/head_data.json/data_version.json files in the old SRT repository are not used by index.html and can be removed to avoid confusion.',
+      'No SRT scoring code change is required.'
+    ].join('\r\n');
+
+    // Preserve deployment paths inside the ZIP so it is obvious where each file belongs.
+    const blob=buildZipBlob({
+      'data.js':dataJs,
+      'data/shaft_data.json':JSON.stringify(shafts,null,2)+'\n',
+      'data/head_data.json':JSON.stringify(heads,null,2)+'\n',
+      'data/data_version.json':JSON.stringify(version,null,2)+'\n',
+      'README_PUBLISH_SRT.txt':readme
+    });
+    downloadBlob(`FIS_SRT_Snapshot_${timestamp()}.zip`,blob);
+    $('backupStatus').textContent=`SRT snapshot ready: ${shafts.length} shaft rows + ${heads.length} operational heads. Runtime data.js included.`;
+  }catch(e){showError('backupStatus',e)}
+  finally{$('publishSrtBtn').disabled=!session;}
+}
+
 function showError(id,e){$(id).textContent=`Error: ${e.message||e}`;}
 
 function wire(){
@@ -1055,7 +1174,7 @@ function wire(){
   $('specPrev').onclick=()=>{pages.ClubSpecsDB=Math.max(0,pages.ClubSpecsDB-1);loadSpecs()};$('specNext').onclick=()=>{pages.ClubSpecsDB++;loadSpecs()};
   $('shaftPrev').onclick=()=>{pages.ShaftDB=Math.max(0,pages.ShaftDB-1);loadShafts()};$('shaftNext').onclick=()=>{pages.ShaftDB++;loadShafts()};$('familyPrev').onclick=()=>{pages.ShaftFamilyDB=Math.max(0,pages.ShaftFamilyDB-1);loadFamilies()};$('familyNext').onclick=()=>{pages.ShaftFamilyDB++;loadFamilies()};$('xrefPrev').onclick=()=>{pages.OEM_Shaft_XRef=Math.max(0,pages.OEM_Shaft_XRef-1);loadXrefs()};$('xrefNext').onclick=()=>{pages.OEM_Shaft_XRef++;loadXrefs()};
   $('validateImportBtn').onclick=validateImport;$('commitImportBtn').onclick=commitImport;
-  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('exportShaftsBtn').onclick=()=>exportCSV('ShaftDB');$('exportFamiliesBtn').onclick=()=>exportCSV('ShaftFamilyDB');$('exportXrefBtn').onclick=()=>exportCSV('OEM_Shaft_XRef');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;$('publishShaftBtn').onclick=publishShaftSnapshot;
+  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('exportShaftsBtn').onclick=()=>exportCSV('ShaftDB');$('exportFamiliesBtn').onclick=()=>exportCSV('ShaftFamilyDB');$('exportXrefBtn').onclick=()=>exportCSV('OEM_Shaft_XRef');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;$('publishShaftBtn').onclick=publishShaftSnapshot;$('publishSrtBtn').onclick=publishSrtSnapshot;
   if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(console.warn);
 }
 wire();initializeClient();

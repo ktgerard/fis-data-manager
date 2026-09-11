@@ -1,3 +1,31 @@
+# FIS Data Manager Phase 2C — v0.4.6
+
+## SRT publisher
+
+Adds **Publish SRT Snapshot ZIP**.
+
+The current SRT does not fetch `shaft_data.json` at runtime. `index.html` loads `data.js`, which embeds both the shaft and head arrays. Therefore this publisher creates a synchronized deployment package containing:
+
+- `data.js` — deploy to the SRT repository root; this is the runtime data source
+- `data/shaft_data.json`
+- `data/head_data.json`
+- `data/data_version.json`
+- `README_PUBLISH_SRT.txt`
+
+### Source rules
+- Shaft data comes directly from live `ShaftDB`.
+- Head data uses the same operational-head rule as the CRG publisher: HeadDB records represented by at least one ClubSpecsDB row.
+- The publisher validates ShaftDB → ShaftFamilyDB and ClubSpecsDB → HeadDB relationships before generating files.
+- The 90-field shaft and 40-field head contracts match the uploaded SRT baseline.
+- No scoring/matching logic is changed.
+- No Supabase schema change.
+- `config.js` remains excluded.
+
+### Repository cleanup note
+The old SRT repository contains duplicate root-level `shaft_data.json`, `head_data.json`, and `data_version.json`. The current `index.html` does not load those files. They can be deleted after the new snapshot is deployed to reduce ambiguity.
+
+---
+
 # FIS Data Manager Phase 2C — v0.4.5
 
 ## Shaft PWA publisher
