@@ -907,6 +907,136 @@ async function publishCrgSnapshot(){
   finally{$('publishCrgBtn').disabled=!session;}
 }
 
+function shaftJsonScalar(v){
+  if(v==null) return '';
+  return String(v);
+}
+function shaftSortUnique(values,{numeric=false}={}){
+  const out=[...new Set(values.filter(v=>v!==''&&v!=null).map(v=>String(v).trim()).filter(Boolean))];
+  return out.sort((a,b)=>numeric?(Number(a)-Number(b)):a.localeCompare(b,undefined,{numeric:true}));
+}
+function currentShaftRecord(r){
+  return String(r.CurrentFlag??'').trim()==='1' &&
+    !['INACTIVE','DISCONTINUED','LEGACY'].includes(String(r.RecordStatus||'').trim().toUpperCase());
+}
+function shaftAvailability(r){
+  // AvailabilityText is the established PWA display contract when populated.
+  const direct=String(r.AvailabilityText||'').trim();
+  if(direct) return direct;
+  const labels=[];
+  const truthy=v=>['1','Y','YES','TRUE','CURRENT','AVAILABLE'].includes(String(v??'').trim().toUpperCase());
+  if(truthy(r.GolfWorks)||truthy(r.GolfWorks_Web)) labels.push('GolfWorks current catalog');
+  if(truthy(r.PGATSS)||truthy(r.PGA_TS_Web)||truthy(r.PGA_TS_Custom)||truthy(r.PGA_TS_FitGo)||truthy(r.PGA_TS_ServiceDeskOrderable)) labels.push('PGATSS');
+  if(truthy(r.OEM_Direct)) labels.push('Mfr');
+  if(truthy(r.VendorSpecialOrder)) labels.push('Special Order');
+  if(!labels.length && !currentShaftRecord(r)) labels.push('Secondary market / Archive');
+  return labels.join(' / ');
+}
+function shaftFamilyDetails(shafts){
+  const groups=new Map();
+  for(const r of shafts){
+    const id=String(r.FamilyID||'').trim();
+    if(!id) continue;
+    if(!groups.has(id)) groups.set(id,[]);
+    groups.get(id).push(r);
+  }
+  const out={};
+  for(const id of [...groups.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))){
+    const rows=groups.get(id);
+    const torqueVals=[];
+    for(const r of rows){
+      for(const v of [r.Torque,r.TorqueMin,r.TorqueMax]){
+        const n=Number(v);
+        if(v!==''&&v!=null&&Number.isFinite(n)) torqueVals.push(n);
+      }
+    }
+    const availability=shaftSortUnique(rows.map(shaftAvailability));
+    out[id]={
+      weights:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.Weight_g)),{numeric:true}),
+      weightClasses:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.WeightClass))),
+      flexes:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.Flex))),
+      torqueMin:torqueVals.length?Math.min(...torqueVals):'',
+      torqueMax:torqueVals.length?Math.max(...torqueVals):'',
+      launch:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.Launch))),
+      spin:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.Spin))),
+      tipSizes:shaftSortUnique(rows.map(r=>shaftJsonScalar(r.TipSize)),{numeric:true}),
+      availability,
+      currentRecordCount:rows.filter(currentShaftRecord).length,
+      recordCount:rows.length
+    };
+  }
+  return out;
+}
+function shaftFamiliesObject(rows){
+  const out={};
+  for(const r of [...rows].sort((a,b)=>String(a.ShaftFamilyID||'').localeCompare(String(b.ShaftFamilyID||''),undefined,{numeric:true}))){
+    const id=String(r.ShaftFamilyID||'').trim();
+    if(id) out[id]=projectStringFields(r,FAMILY_FIELDS);
+  }
+  return out;
+}
+function sortShaftXref(rows){
+  return [...rows].sort((a,b)=>
+    String(a.HeadID||'').localeCompare(String(b.HeadID||''),undefined,{numeric:true}) ||
+    Number(a.DisplayOrder||999999)-Number(b.DisplayOrder||999999) ||
+    String(a.ShaftFamilyID||'').localeCompare(String(b.ShaftFamilyID||''),undefined,{numeric:true}) ||
+    String(a.XRefID||'').localeCompare(String(b.XRefID||''),undefined,{numeric:true})
+  );
+}
+async function publishShaftSnapshot(){
+  if(!session) return;
+  $('publishShaftBtn').disabled=true;
+  $('backupStatus').textContent='Building shaft PWA snapshot from live database…';
+  try{
+    const [rawShafts,rawFamilies,rawXref,rawHeads]=await Promise.all([
+      fetchAll('ShaftDB'),fetchAll('ShaftFamilyDB'),fetchAll('OEM_Shaft_XRef'),fetchAll('HeadDB')
+    ]);
+    const familyIds=new Set(rawFamilies.map(r=>String(r.ShaftFamilyID||'').trim()));
+    const headIds=new Set(rawHeads.map(r=>String(r.HeadID||'').trim()));
+    const shaftOrphans=rawShafts.filter(r=>String(r.FamilyID||'').trim()&&!familyIds.has(String(r.FamilyID||'').trim()));
+    const xrefFamilyOrphans=rawXref.filter(r=>!familyIds.has(String(r.ShaftFamilyID||'').trim()));
+    const xrefHeadOrphans=rawXref.filter(r=>!headIds.has(String(r.HeadID||'').trim()));
+    if(shaftOrphans.length||xrefFamilyOrphans.length||xrefHeadOrphans.length){
+      throw new Error(`Publish stopped: ${shaftOrphans.length} Shaft→Family orphan(s), ${xrefFamilyOrphans.length} XRef→Family orphan(s), ${xrefHeadOrphans.length} XRef→Head orphan(s). Run Data Quality first.`);
+    }
+
+    const families=shaftFamiliesObject(rawFamilies);
+    const details=shaftFamilyDetails(rawShafts);
+    const xref=sortShaftXref(rawXref).map(r=>projectStringFields(r,XREF_FIELDS));
+    const now=new Date();
+    const referenceOnly=rawFamilies.filter(r=>String(r.ReferenceOnlyFlag??'')==='1').length;
+    const readme=[
+      'FIS Shaft PWA Snapshot',
+      `Generated: ${now.toISOString()}`,
+      '',
+      'Replace these three files in pwa-crg/data/:',
+      '  shaft_families.json',
+      '  shaft_family_details.json',
+      '  oem_shaft_xref.json',
+      '',
+      `Shaft families: ${rawFamilies.length}`,
+      `Detailed shaft families: ${Object.keys(details).length}`,
+      `Reference-only families: ${referenceOnly}`,
+      `ShaftDB rows summarized: ${rawShafts.length}`,
+      `OEM shaft XRef rows: ${xref.length}`,
+      '',
+      'The JSON structures match the existing OEM Shaft Reference PWA contract.',
+      'Publishing is stopped automatically if a Shaft/XRef relational orphan is detected.',
+      'No CRG application code changes are required.'
+    ].join('\r\n');
+
+    const blob=buildZipBlob({
+      'shaft_families.json':jsonText(families),
+      'shaft_family_details.json':jsonText(details),
+      'oem_shaft_xref.json':jsonText(xref),
+      'README_PUBLISH_SHAFTS.txt':readme
+    });
+    downloadBlob(`FIS_Shaft_PWA_Snapshot_${timestamp()}.zip`,blob);
+    $('backupStatus').textContent=`Shaft snapshot ready: ${rawFamilies.length} families + ${Object.keys(details).length} detailed families + ${xref.length} OEM XRefs from ${rawShafts.length} ShaftDB rows.`;
+  }catch(e){showError('backupStatus',e)}
+  finally{$('publishShaftBtn').disabled=!session;}
+}
+
 function showError(id,e){$(id).textContent=`Error: ${e.message||e}`;}
 
 function wire(){
@@ -925,7 +1055,7 @@ function wire(){
   $('specPrev').onclick=()=>{pages.ClubSpecsDB=Math.max(0,pages.ClubSpecsDB-1);loadSpecs()};$('specNext').onclick=()=>{pages.ClubSpecsDB++;loadSpecs()};
   $('shaftPrev').onclick=()=>{pages.ShaftDB=Math.max(0,pages.ShaftDB-1);loadShafts()};$('shaftNext').onclick=()=>{pages.ShaftDB++;loadShafts()};$('familyPrev').onclick=()=>{pages.ShaftFamilyDB=Math.max(0,pages.ShaftFamilyDB-1);loadFamilies()};$('familyNext').onclick=()=>{pages.ShaftFamilyDB++;loadFamilies()};$('xrefPrev').onclick=()=>{pages.OEM_Shaft_XRef=Math.max(0,pages.OEM_Shaft_XRef-1);loadXrefs()};$('xrefNext').onclick=()=>{pages.OEM_Shaft_XRef++;loadXrefs()};
   $('validateImportBtn').onclick=validateImport;$('commitImportBtn').onclick=commitImport;
-  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('exportShaftsBtn').onclick=()=>exportCSV('ShaftDB');$('exportFamiliesBtn').onclick=()=>exportCSV('ShaftFamilyDB');$('exportXrefBtn').onclick=()=>exportCSV('OEM_Shaft_XRef');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;
+  $('exportHeadsBtn').onclick=()=>exportCSV('HeadDB');$('exportSpecsBtn').onclick=()=>exportCSV('ClubSpecsDB');$('exportShaftsBtn').onclick=()=>exportCSV('ShaftDB');$('exportFamiliesBtn').onclick=()=>exportCSV('ShaftFamilyDB');$('exportXrefBtn').onclick=()=>exportCSV('OEM_Shaft_XRef');$('fullBackupBtn').onclick=fullBackup;$('publishCrgBtn').onclick=publishCrgSnapshot;$('publishShaftBtn').onclick=publishShaftSnapshot;
   if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(console.warn);
 }
 wire();initializeClient();

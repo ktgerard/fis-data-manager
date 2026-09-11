@@ -1,3 +1,27 @@
+# FIS Data Manager Phase 2C — v0.4.5
+
+## Shaft PWA publisher
+
+Adds **Publish Shaft Data ZIP** beside the CRG Snapshot publisher.
+
+The publisher reads the live Supabase `ShaftDB`, `ShaftFamilyDB`, `OEM_Shaft_XRef`, and `HeadDB` tables and produces the three existing OEM Shaft Reference PWA data contracts:
+
+- `shaft_families.json`
+- `shaft_family_details.json`
+- `oem_shaft_xref.json`
+
+The ZIP is ready to unpack into `pwa-crg/data/`.
+
+### Validation and compatibility
+- `shaft_families.json` remains an object keyed by `ShaftFamilyID`.
+- `shaft_family_details.json` remains an object keyed by `FamilyID`, summarizing weights, weight classes, flexes, torque range, launch, spin, tip sizes, availability, and record counts from live ShaftDB.
+- `oem_shaft_xref.json` remains an array using the established 13-field XRef contract.
+- Publish stops if ShaftDB contains a missing family, or XRef contains a missing HeadDB/ShaftFamilyDB parent.
+- No Supabase schema change.
+- `config.js` remains excluded.
+
+---
+
 # FIS Data Manager Phase 2C — v0.4.4
 
 ## Controlled batch application of reviewed matrix flags
