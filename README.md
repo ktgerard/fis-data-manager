@@ -1,3 +1,19 @@
+# FIS Data Manager Phase 2C v0.5.0
+
+## v0.5.0 — Cut Room Supplies
+
+Adds authenticated maintenance for the existing Cut Room Supabase tables:
+
+- Supply Items — add/edit/deactivate; Min/Max; monthly-count flag; presentation group/order.
+- Vendor Items — add/edit/deactivate; supplier, SKU, vendor part number, price, preferred flag.
+- Vendors — add/edit/deactivate.
+- Presentation Groups — add/edit and reorder.
+- Price History — read-only view (latest 500 rows).
+
+Inventory sessions/counts and order/order-line history remain transactional and are intentionally not editable here.
+
+No database migration is required for v0.5.0 if the Cut Room schema and presentation-group additions are already installed.
+
 # FIS Data Manager Phase 2C — v0.4.6
 
 ## SRT publisher

@@ -12,7 +12,7 @@
 <header>
   <div>
     <h1>FIS Data Manager</h1>
-    <p>Phase 2C · v0.4.6 · CRG + Shaft + SRT Publishers</p>
+    <p>Phase 2C · v0.5.0 · FIS + Cut Room Data Manager</p>
   </div>
   <div id="authState" class="auth-state">Not connected</div>
 </header>
@@ -35,6 +35,7 @@
     <button class="tab" data-tab="shafts">Shafts</button>
     <button class="tab" data-tab="families">Shaft Families</button>
     <button class="tab" data-tab="xref">OEM Shaft XRef</button>
+    <button class="tab" data-tab="cutroom">Cut Room Supplies</button>
     <button class="tab" data-tab="quality">Data Quality</button>
     <button class="tab" data-tab="import">CSV Import</button>
     <button class="tab" data-tab="backup">Backup / Export</button>
@@ -88,6 +89,60 @@
   <section id="xref" class="tab-panel">
     <div class="toolbar"><input id="xrefSearch" type="search" placeholder="Search XRefID, HeadID, shaft family, source…" /><input id="xrefHeadFilter" type="text" placeholder="Exact HeadID (optional)" /><button id="xrefSearchBtn">Search</button><button id="newXrefBtn">Add XRef</button></div>
     <div id="xrefSummary" class="summary"></div><div class="table-wrap"><table id="xrefTable"></table></div><div class="pager"><button id="xrefPrev">Previous</button><span id="xrefPage"></span><button id="xrefNext">Next</button></div>
+  </section>
+
+
+  <section id="cutroom" class="tab-panel">
+    <div class="panel">
+      <h2>Cut Room Supplies</h2>
+      <p>Maintain the Cut Room master/reference data used by the Supply Manager PWA. Inventory counts and order history remain transactional and are not edited here.</p>
+      <div class="subtabs" id="cutroomSubtabs">
+        <button class="secondary active" data-cutroom-view="items">Supply Items</button>
+        <button class="secondary" data-cutroom-view="vendorItems">Vendor Items</button>
+        <button class="secondary" data-cutroom-view="vendors">Vendors</button>
+        <button class="secondary" data-cutroom-view="groups">Presentation Groups</button>
+        <button class="secondary" data-cutroom-view="prices">Price History</button>
+      </div>
+    </div>
+
+    <div id="cutroom-items" class="cutroom-view active">
+      <div class="toolbar">
+        <input id="cutroomItemSearch" type="search" placeholder="Search item ID, description or category…" />
+        <select id="cutroomItemGroup"><option value="">All presentation groups</option></select>
+        <select id="cutroomItemActive"><option value="">All statuses</option><option value="true">Active</option><option value="false">Inactive</option></select>
+        <button id="cutroomItemSearchBtn">Search</button><button id="newCutroomItemBtn">Add supply item</button>
+      </div>
+      <div id="cutroomItemSummary" class="summary"></div>
+      <div class="table-wrap"><table id="cutroomItemTable"></table></div>
+    </div>
+
+    <div id="cutroom-vendorItems" class="cutroom-view">
+      <div class="toolbar">
+        <input id="cutroomVendorItemSearch" type="search" placeholder="Search vendor item, supply item, SKU or part #…" />
+        <select id="cutroomVendorFilter"><option value="">All vendors</option></select>
+        <button id="cutroomVendorItemSearchBtn">Search</button><button id="newCutroomVendorItemBtn">Add vendor item</button>
+      </div>
+      <div id="cutroomVendorItemSummary" class="summary"></div>
+      <div class="table-wrap"><table id="cutroomVendorItemTable"></table></div>
+    </div>
+
+    <div id="cutroom-vendors" class="cutroom-view">
+      <div class="toolbar"><button id="newCutroomVendorBtn">Add vendor</button></div>
+      <div id="cutroomVendorSummary" class="summary"></div>
+      <div class="table-wrap"><table id="cutroomVendorTable"></table></div>
+    </div>
+
+    <div id="cutroom-groups" class="cutroom-view">
+      <div class="toolbar"><button id="newCutroomGroupBtn">Add presentation group</button></div>
+      <div id="cutroomGroupSummary" class="summary"></div>
+      <div class="table-wrap"><table id="cutroomGroupTable"></table></div>
+    </div>
+
+    <div id="cutroom-prices" class="cutroom-view">
+      <div class="toolbar"><input id="cutroomPriceSearch" type="search" placeholder="Search vendor item or source…" /><button id="cutroomPriceSearchBtn">Search</button></div>
+      <div id="cutroomPriceSummary" class="summary">Read-only historical pricing.</div>
+      <div class="table-wrap"><table id="cutroomPriceTable"></table></div>
+    </div>
   </section>
 
   <section id="quality" class="tab-panel">

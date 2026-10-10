@@ -17,12 +17,22 @@ const SHAFT_FIELDS = [
 ];
 const FAMILY_FIELDS=['ShaftFamilyID','CanonicalShaftFamilyID','OEM','Series','FamilyName','Material','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag','ClubTypes','SourceStatus','Notes'];
 const XREF_FIELDS=['XRefID','HeadID','ShaftFamilyID','Material','OfferingType','DisplayOrder','MPFCode','ReplacementFamily','SourceDocument','SourcePage','Confidence','Notes','SourceRowCount'];
-const REQUIRED={HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club'],ShaftDB:['ShaftID','FamilyID','OEM','Model','ClubType','Material','Weight_g','CurrentFlag','RecordStatus'],ShaftFamilyDB:['ShaftFamilyID','OEM','FamilyName','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag'],OEM_Shaft_XRef:['XRefID','HeadID','ShaftFamilyID']};
-function fieldsFor(t){return t==='HeadDB'?HEAD_FIELDS:t==='ClubSpecsDB'?SPEC_FIELDS:t==='ShaftDB'?SHAFT_FIELDS:t==='ShaftFamilyDB'?FAMILY_FIELDS:XREF_FIELDS;}
-function idFor(t){return t==='HeadDB'?'HeadID':t==='ClubSpecsDB'?'SpecID':t==='ShaftDB'?'ShaftID':t==='ShaftFamilyDB'?'ShaftFamilyID':'XRefID';}
-const NUMERIC = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','Loft','HoselSize','HoselSizeDefault','YearStart','YearEnd','Weight_g','FlexNum','LaunchNum','SpinNum','TipSize','RetailCount','ManufacturerMSRP','RetailCount2','Price_PGATSS','Price_GolfWorks','TorqueMin','TorqueMax','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag','DisplayOrder','SourceRowCount']);
-const INTEGER = new Set(['ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','YearStart','YearEnd','RetailCount','RetailCount2','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag','DisplayOrder','SourceRowCount']);
-const MULTILINE = new Set(['Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes','AvailabilityMatrixNotes','IntelligenceSummary','AvailabilityText','EnrichmentNote','SpinInferenceNote','AvailabilityNote','ComparableModernProfiles']);
+
+const CUTROOM_ITEM_FIELDS=['supply_item_id','category','item_description','unit','minimum_quantity','maximum_quantity','count_monthly_flag','active_flag','notes','presentation_group_id','presentation_sort_order'];
+const CUTROOM_VENDOR_ITEM_FIELDS=['vendor_item_id','supply_item_id','vendor_id','sku','vendor_part_number','identifier_source','current_price','source_url','preferred_flag','active_flag'];
+const CUTROOM_VENDOR_FIELDS=['vendor_id','vendor_name','sort_order','active_flag'];
+const CUTROOM_GROUP_FIELDS=['presentation_group_id','group_name','sort_order','count_monthly_flag','active_flag'];
+const CUTROOM_PRICE_FIELDS=['price_history_id','vendor_item_id','effective_date','unit_price','source','notes','created_at'];
+const CUTROOM_TABLES=new Set(['cutroom_supply_items','cutroom_vendor_items','cutroom_vendors','cutroom_presentation_groups']);
+const CUTROOM_BOOL_FIELDS=new Set(['count_monthly_flag','active_flag','preferred_flag']);
+let cutroomCache={items:[],vendorItems:[],vendors:[],groups:[],prices:[]};
+
+const REQUIRED={HeadDB:['HeadID','OEM','Model','ReleaseYear','CurrentFlag','RecordStatus','ClubType'],ClubSpecsDB:['SpecID','HeadID','Club'],ShaftDB:['ShaftID','FamilyID','OEM','Model','ClubType','Material','Weight_g','CurrentFlag','RecordStatus'],ShaftFamilyDB:['ShaftFamilyID','OEM','FamilyName','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag'],OEM_Shaft_XRef:['XRefID','HeadID','ShaftFamilyID'],cutroom_supply_items:['supply_item_id','item_description','unit','count_monthly_flag','active_flag'],cutroom_vendor_items:['vendor_item_id','supply_item_id','vendor_id','preferred_flag','active_flag'],cutroom_vendors:['vendor_id','vendor_name','sort_order','active_flag'],cutroom_presentation_groups:['presentation_group_id','group_name','sort_order','count_monthly_flag','active_flag']};
+function fieldsFor(t){return t==='HeadDB'?HEAD_FIELDS:t==='ClubSpecsDB'?SPEC_FIELDS:t==='ShaftDB'?SHAFT_FIELDS:t==='ShaftFamilyDB'?FAMILY_FIELDS:t==='OEM_Shaft_XRef'?XREF_FIELDS:t==='cutroom_supply_items'?CUTROOM_ITEM_FIELDS:t==='cutroom_vendor_items'?CUTROOM_VENDOR_ITEM_FIELDS:t==='cutroom_vendors'?CUTROOM_VENDOR_FIELDS:t==='cutroom_presentation_groups'?CUTROOM_GROUP_FIELDS:[];}
+function idFor(t){return t==='HeadDB'?'HeadID':t==='ClubSpecsDB'?'SpecID':t==='ShaftDB'?'ShaftID':t==='ShaftFamilyDB'?'ShaftFamilyID':t==='OEM_Shaft_XRef'?'XRefID':t==='cutroom_supply_items'?'supply_item_id':t==='cutroom_vendor_items'?'vendor_item_id':t==='cutroom_vendors'?'vendor_id':t==='cutroom_presentation_groups'?'presentation_group_id':'';}
+const NUMERIC = new Set(['minimum_quantity','maximum_quantity','presentation_sort_order','current_price','sort_order','ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','ClubSort','Loft','HoselSize','HoselSizeDefault','YearStart','YearEnd','Weight_g','FlexNum','LaunchNum','SpinNum','TipSize','RetailCount','ManufacturerMSRP','RetailCount2','Price_PGATSS','Price_GolfWorks','TorqueMin','TorqueMax','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag','DisplayOrder','SourceRowCount']);
+const INTEGER = new Set(['presentation_sort_order','sort_order','ReleaseYear','EndYear','CurrentFlag','DataCompletenessScore','HistoricalSourceRowCount','YearStart','YearEnd','RetailCount','RetailCount2','HasDetailedShaftDBRecord','ShaftDBRecordCount','ReferenceOnlyFlag','DisplayOrder','SourceRowCount']);
+const MULTILINE = new Set(['notes','Construction','FaceTech','CoreTech','BendNotes','TargetPlayer','Notes','AvailabilityMatrixNotes','IntelligenceSummary','AvailabilityText','EnrichmentNote','SpinInferenceNote','AvailabilityNote','ComparableModernProfiles']);
 const CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter'];
 const SHAFT_CLUB_TYPES = ['Driver','Fairway','Hybrid','Iron','Wedge','Putter','Utility','Wood'];
 const SHAFT_MATERIALS = ['Graphite','Steel'];
@@ -120,7 +130,7 @@ function setSession(s){
   $('signOutBtn').disabled=!s;
   document.querySelectorAll('main .tab-panel button, .toolbar input, .toolbar select').forEach(el=>{ if(!el.classList.contains('tab')) el.disabled=!s; });
   document.querySelectorAll('.tab').forEach(el=>el.disabled=false);
-  if(s){loadHeads();loadSpecs();loadShafts();loadFamilies();loadXrefs();}
+  if(s){loadHeads();loadSpecs();loadShafts();loadFamilies();loadXrefs();loadCutroom();}
 }
 
 async function signIn(){
@@ -186,6 +196,81 @@ async function loadShafts(){
 async function loadFamilies(){if(!session)return;const p=pages.ShaftFamilyDB,from=p*PAGE_SIZE,to=from+PAGE_SIZE-1;let q=db.from('ShaftFamilyDB').select('*',{count:'exact'}).order('OEM').order('Series').order('FamilyName').range(from,to);const search=escapeLike($('familySearch').value||'');if(search)q=q.or(`ShaftFamilyID.ilike.%${search}%,OEM.ilike.%${search}%,Series.ilike.%${search}%,FamilyName.ilike.%${search}%`);if($('familyMaterial').value)q=q.eq('Material',$('familyMaterial').value);if($('familyReference').value!=='')q=q.eq('ReferenceOnlyFlag',Number($('familyReference').value));const {data,error,count}=await q;if(error)return showError('familySummary',error);renderTable('familyTable',data||[],['ShaftFamilyID','OEM','Series','FamilyName','Material','ShaftDBRecordCount','ReferenceOnlyFlag','SourceStatus'],'ShaftFamilyDB');$('familySummary').textContent=`${count??0} matching shaft family records`;$('familyPage').textContent=`Page ${p+1} of ${Math.max(1,Math.ceil((count||0)/PAGE_SIZE))}`;$('familyPrev').disabled=p===0;$('familyNext').disabled=to+1>=(count||0);}
 async function loadXrefs(){if(!session)return;const p=pages.OEM_Shaft_XRef,from=p*PAGE_SIZE,to=from+PAGE_SIZE-1;let q=db.from('OEM_Shaft_XRef').select('*',{count:'exact'}).order('HeadID').order('DisplayOrder').order('XRefID').range(from,to);const exact=$('xrefHeadFilter').value.trim(),search=escapeLike($('xrefSearch').value||'');if(exact)q=q.eq('HeadID',exact);if(search)q=q.or(`XRefID.ilike.%${search}%,HeadID.ilike.%${search}%,ShaftFamilyID.ilike.%${search}%,SourceDocument.ilike.%${search}%`);const {data,error,count}=await q;if(error)return showError('xrefSummary',error);renderTable('xrefTable',data||[],['XRefID','HeadID','ShaftFamilyID','Material','OfferingType','DisplayOrder','MPFCode','SourceDocument','Confidence'],'OEM_Shaft_XRef');$('xrefSummary').textContent=`${count??0} matching OEM shaft relationships`;$('xrefPage').textContent=`Page ${p+1} of ${Math.max(1,Math.ceil((count||0)/PAGE_SIZE))}`;$('xrefPrev').disabled=p===0;$('xrefNext').disabled=to+1>=(count||0);}
 
+
+function cutroomLabel(field,value){
+  if(value==null) return '';
+  if(field==='vendor_id') return cutroomCache.vendors.find(x=>x.vendor_id===value)?.vendor_name||value;
+  if(field==='presentation_group_id') return cutroomCache.groups.find(x=>x.presentation_group_id===value)?.group_name||value;
+  if(field==='supply_item_id') return cutroomCache.items.find(x=>x.supply_item_id===value)?.item_description||value;
+  return value;
+}
+async function loadCutroom(){
+  if(!session)return;
+  const [i,vi,v,g,ph]=await Promise.all([
+    db.from('cutroom_supply_items').select('*').order('presentation_sort_order',{ascending:true,nullsFirst:false}).order('item_description'),
+    db.from('cutroom_vendor_items').select('*').order('vendor_id').order('vendor_item_id'),
+    db.from('cutroom_vendors').select('*').order('sort_order').order('vendor_name'),
+    db.from('cutroom_presentation_groups').select('*').order('sort_order').order('group_name'),
+    db.from('cutroom_price_history').select('*').order('effective_date',{ascending:false}).limit(500)
+  ]);
+  const err=i.error||vi.error||v.error||g.error||ph.error;
+  if(err){showError('cutroomItemSummary',err);return}
+  cutroomCache={items:i.data||[],vendorItems:vi.data||[],vendors:v.data||[],groups:g.data||[],prices:ph.data||[]};
+  fillCutroomFilters(); renderCutroomItems(); renderCutroomVendorItems(); renderCutroomVendors(); renderCutroomGroups(); renderCutroomPrices();
+}
+function refillSelect(id,first,rows,valueKey,labelKey){
+  const el=$(id),keep=el.value;el.innerHTML='';el.append(new Option(first,''));
+  rows.forEach(r=>el.append(new Option(r[labelKey],r[valueKey])));if([...el.options].some(o=>o.value===keep))el.value=keep;
+}
+function fillCutroomFilters(){
+  refillSelect('cutroomItemGroup','All presentation groups',cutroomCache.groups,'presentation_group_id','group_name');
+  refillSelect('cutroomVendorFilter','All vendors',cutroomCache.vendors,'vendor_id','vendor_name');
+}
+function renderCutroomItems(){
+  const q=($('cutroomItemSearch').value||'').trim().toLowerCase(),grp=$('cutroomItemGroup').value,act=$('cutroomItemActive').value;
+  const rows=cutroomCache.items.filter(r=>(!q||[r.supply_item_id,r.item_description,r.category].join(' ').toLowerCase().includes(q))&&(!grp||r.presentation_group_id===grp)&&(act===''||String(r.active_flag)===act));
+  renderTable('cutroomItemTable',rows,['supply_item_id','item_description','category','unit','minimum_quantity','maximum_quantity','presentation_group_id','presentation_sort_order','count_monthly_flag','active_flag'],'cutroom_supply_items');
+  $('cutroomItemSummary').textContent=`${rows.length} supply item${rows.length===1?'':'s'}`;
+}
+function renderCutroomVendorItems(){
+  const q=($('cutroomVendorItemSearch').value||'').trim().toLowerCase(),ven=$('cutroomVendorFilter').value;
+  const rows=cutroomCache.vendorItems.filter(r=>(!q||[r.vendor_item_id,r.supply_item_id,r.sku,r.vendor_part_number].join(' ').toLowerCase().includes(q))&&(!ven||r.vendor_id===ven));
+  renderTable('cutroomVendorItemTable',rows,['vendor_item_id','supply_item_id','vendor_id','sku','vendor_part_number','current_price','preferred_flag','active_flag'],'cutroom_vendor_items');
+  $('cutroomVendorItemSummary').textContent=`${rows.length} vendor item${rows.length===1?'':'s'}`;
+}
+function renderCutroomVendors(){renderTable('cutroomVendorTable',cutroomCache.vendors,['vendor_id','vendor_name','sort_order','active_flag'],'cutroom_vendors');$('cutroomVendorSummary').textContent=`${cutroomCache.vendors.length} vendors`}
+function renderCutroomGroups(){renderTable('cutroomGroupTable',cutroomCache.groups,['presentation_group_id','group_name','sort_order','count_monthly_flag','active_flag'],'cutroom_presentation_groups');$('cutroomGroupSummary').textContent=`${cutroomCache.groups.length} presentation groups`}
+function renderCutroomPrices(){
+  const q=($('cutroomPriceSearch').value||'').trim().toLowerCase();
+  const rows=cutroomCache.prices.filter(r=>!q||[r.vendor_item_id,r.source,r.notes].join(' ').toLowerCase().includes(q));
+  renderReadOnlyTable('cutroomPriceTable',rows,CUTROOM_PRICE_FIELDS);$('cutroomPriceSummary').textContent=`${rows.length} price-history rows shown (latest 500 loaded) · read-only`;
+}
+function renderReadOnlyTable(id,rows,cols){
+  const el=$(id);el.innerHTML='';const h=document.createElement('thead'),tr=document.createElement('tr');cols.forEach(c=>{const th=document.createElement('th');th.textContent=c;tr.appendChild(th)});h.appendChild(tr);el.appendChild(h);
+  const b=document.createElement('tbody');rows.forEach(row=>{const r=document.createElement('tr');cols.forEach(c=>{const td=document.createElement('td');td.textContent=formatValue(c,CUTROOM_TABLES.has(table)?cutroomLabel(c,row[c]):row[c]);r.appendChild(td)});b.appendChild(r)});el.appendChild(b);
+}
+async function nextCutroomId(table,field,prefix,width=4){
+  const {data,error}=await db.from(table).select(field);if(error)throw error;
+  let max=0;(data||[]).forEach(r=>{const m=String(r[field]||'').match(new RegExp('^'+prefix+'(\\\\d+)$'));if(m)max=Math.max(max,Number(m[1]))});
+  return prefix+String(max+1).padStart(width,'0');
+}
+async function newCutroomRecord(table){
+  try{
+    let row={};
+    if(table==='cutroom_supply_items') row={supply_item_id:await nextCutroomId(table,'supply_item_id','SUP-'),unit:'Each',count_monthly_flag:true,active_flag:true};
+    else if(table==='cutroom_vendor_items') row={vendor_item_id:await nextCutroomId(table,'vendor_item_id','VIT-'),preferred_flag:true,active_flag:true};
+    else if(table==='cutroom_vendors') row={vendor_id:'VEN-',sort_order:999,active_flag:true};
+    else if(table==='cutroom_presentation_groups') row={presentation_group_id:'GRP-',sort_order:999,count_monthly_flag:true,active_flag:true};
+    openEditor(table,row,true);
+  }catch(e){alert(e.message||e)}
+}
+async function deactivateCutroom(table,row){
+  const id=idFor(table),label=row[id];
+  if(!confirm(`Deactivate ${label}?\\n\\nThe record is preserved for history.`))return;
+  const {error}=await db.from(table).update({active_flag:false}).eq(id,label);
+  if(error)alert(error.message);else loadCutroom();
+}
+
 function renderTable(id,rows,cols,table){
   const el=$(id); el.innerHTML='';
   const thead=document.createElement('thead'), tr=document.createElement('tr');
@@ -211,10 +296,15 @@ function renderTable(id,rows,cols,table){
       const head=document.createElement('button');head.textContent='Head';head.className='secondary';head.onclick=()=>openHead(row.HeadID);a.appendChild(head);
       const fam=document.createElement('button');fam.textContent='Family';fam.className='secondary';fam.onclick=()=>openFamily(row.ShaftFamilyID);a.appendChild(fam);
     }
+    else if(CUTROOM_TABLES.has(table)){
+      if(row.active_flag!==false && (table==='cutroom_supply_items'||table==='cutroom_vendor_items'||table==='cutroom_vendors')){
+        const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateCutroom(table,row);a.appendChild(deact);
+      }
+    }
     td.appendChild(a);r.appendChild(td);tb.appendChild(r);
   }); el.appendChild(tb);
 }
-function formatValue(field,v){ if(v==null) return ''; if((field==='HoselSize'||field==='HoselSizeDefault') && v!=='') return Number(v).toFixed(3); return String(v); }
+function formatValue(field,v){if(v==null)return '';if((field==='HoselSize'||field==='HoselSizeDefault')&&v!=='')return Number(v).toFixed(3);if(CUTROOM_BOOL_FIELDS.has(field))return v===true||String(v)==='true'?'Yes':'No';if(field==='current_price'||field==='unit_price')return Number(v).toLocaleString(undefined,{style:'currency',currency:'USD'});return String(v);}
 
 function openSpecsFor(headId){
   rememberHeadID(headId);
@@ -231,7 +321,15 @@ function openHead(headId){activateTab('heads');$('headSearch').value=headId;page
 function fieldInput(field,value,isNew,table){
   const label=document.createElement('label'); label.textContent=field;
   let input;
-  if(table==='HeadDB' && field==='OEM'){
+  if(CUTROOM_TABLES.has(table) && CUTROOM_BOOL_FIELDS.has(field)){
+    input=document.createElement('select');input.append(new Option('Yes','true'),new Option('No','false'));
+  } else if(table==='cutroom_supply_items' && field==='presentation_group_id'){
+    input=document.createElement('select');input.append(new Option('',''));cutroomCache.groups.forEach(g=>input.append(new Option(g.group_name,g.presentation_group_id)));
+  } else if(table==='cutroom_vendor_items' && field==='vendor_id'){
+    input=document.createElement('select');input.append(new Option('',''));cutroomCache.vendors.filter(v=>v.active_flag!==false).forEach(v=>input.append(new Option(v.vendor_name,v.vendor_id)));
+  } else if(table==='cutroom_vendor_items' && field==='supply_item_id'){
+    input=document.createElement('select');input.append(new Option('',''));cutroomCache.items.filter(i=>i.active_flag!==false).sort((a,b)=>String(a.item_description).localeCompare(String(b.item_description))).forEach(i=>input.append(new Option(`${i.item_description} (${i.supply_item_id})`,i.supply_item_id)));
+  } else   if(table==='HeadDB' && field==='OEM'){
     input=document.createElement('select'); input.append(new Option('','')); OEM_OPTIONS.forEach(([name])=>input.append(new Option(name,name)));
     if(value && !OEM_CODE[value]) input.append(new Option(`${value} (legacy)`,value));
   } else if(table==='HeadDB' && field==='OEMCode'){
@@ -264,7 +362,7 @@ function fieldInput(field,value,isNew,table){
   } else if(MULTILINE.has(field)) { input=document.createElement('textarea'); label.classList.add('wide'); }
   else { input=document.createElement('input'); input.type=NUMERIC.has(field)?'number':'text'; if(NUMERIC.has(field)) input.step=INTEGER.has(field)?'1':'0.001'; }
   input.name=field; input.value=value??'';
-  if(!isNew && (field==='HeadID'||field==='SpecID'||field==='ShaftID'||field==='ShaftFamilyID'||field==='XRefID')){input.disabled=true;input.title='IDs are immutable after creation';}
+  if(!isNew && (field==='HeadID'||field==='SpecID'||field==='ShaftID'||field==='ShaftFamilyID'||field==='XRefID'||field==='supply_item_id'||field==='vendor_item_id'||field==='vendor_id'||field==='presentation_group_id')){input.disabled=true;input.title='IDs are immutable after creation';}
   label.appendChild(input); return label;
 }
 
@@ -311,6 +409,7 @@ function normalizeRecord(table,raw){
     if(typeof v==='string') v=v.trim();
     if(v===undefined || v===null || v==='') v=null;
     if(v!==null && NUMERIC.has(f)){const n=Number(v); v=Number.isFinite(n)?n:v;}
+    if(v!==null && CUTROOM_BOOL_FIELDS.has(f)) v=(v===true||String(v)==='true'||String(v)==='1');
     out[f]=v;
   }); return out;
 }
@@ -360,6 +459,19 @@ async function validateRecord(table,row,{checkParent=true}={}){
   } else if(table==='OEM_Shaft_XRef' && checkParent){
     if(row.HeadID){const {data,error}=await db.from('HeadDB').select('HeadID').eq('HeadID',row.HeadID).maybeSingle();if(error)errs.push(error.message);else if(!data)errs.push(`HeadID does not exist: ${row.HeadID}`);}
     if(row.ShaftFamilyID){const {data,error}=await db.from('ShaftFamilyDB').select('ShaftFamilyID').eq('ShaftFamilyID',row.ShaftFamilyID).maybeSingle();if(error)errs.push(error.message);else if(!data)errs.push(`ShaftFamilyID does not exist: ${row.ShaftFamilyID}`);}
+  } else if(table==='cutroom_supply_items'){
+    if(row.minimum_quantity!=null && Number(row.minimum_quantity)<0)errs.push('minimum_quantity cannot be negative.');
+    if(row.maximum_quantity!=null && Number(row.maximum_quantity)<0)errs.push('maximum_quantity cannot be negative.');
+    if(row.minimum_quantity!=null&&row.maximum_quantity!=null&&Number(row.minimum_quantity)>Number(row.maximum_quantity))errs.push('minimum_quantity cannot exceed maximum_quantity.');
+    if(row.presentation_group_id && !cutroomCache.groups.some(g=>g.presentation_group_id===row.presentation_group_id))errs.push('presentation_group_id does not exist.');
+  } else if(table==='cutroom_vendor_items'){
+    if(row.current_price!=null&&Number(row.current_price)<0)errs.push('current_price cannot be negative.');
+    if(row.supply_item_id&&!cutroomCache.items.some(i=>i.supply_item_id===row.supply_item_id))errs.push('supply_item_id does not exist.');
+    if(row.vendor_id&&!cutroomCache.vendors.some(v=>v.vendor_id===row.vendor_id))errs.push('vendor_id does not exist.');
+    if(row.preferred_flag===true){
+      const conflict=cutroomCache.vendorItems.find(v=>v.supply_item_id===row.supply_item_id&&v.preferred_flag===true&&v.active_flag!==false&&v.vendor_item_id!==row.vendor_item_id);
+      if(conflict)errs.push(`Preferred vendor already exists for this supply item: ${conflict.vendor_item_id}.`);
+    }
   }
   for(const f of NUMERIC){
     const v=row[f];
@@ -390,7 +502,7 @@ async function saveRecord(){
   if(savedTable==='HeadDB') rememberHeadID(row.HeadID);
   else if(savedTable==='ClubSpecsDB') rememberHeadID(row.HeadID);
   $('editDialog').close(); editState=null;
-  await loadHeads(); await loadSpecs(); await loadShafts();
+  await loadHeads(); await loadSpecs(); await loadShafts(); await loadFamilies(); await loadXrefs(); if(CUTROOM_TABLES.has(savedTable)) await loadCutroom();
 }
 
 async function deactivateHead(row){
@@ -1168,6 +1280,11 @@ function wire(){
   $('specSearchBtn').onclick=()=>{pages.ClubSpecsDB=0;loadSpecs()}; $('specSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('specSearchBtn').click()});
   $('shaftSearchBtn').onclick=()=>{pages.ShaftDB=0;loadShafts()}; $('shaftSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('shaftSearchBtn').click()});
   $('runQualityBtn').onclick=runQualityAudit;
+  document.querySelectorAll('#cutroomSubtabs [data-cutroom-view]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('#cutroomSubtabs button,.cutroom-view').forEach(x=>x.classList.remove('active'));btn.classList.add('active');$('cutroom-'+btn.dataset.cutroomView).classList.add('active')}));
+  $('cutroomItemSearchBtn').onclick=renderCutroomItems;$('cutroomItemSearch').addEventListener('keydown',e=>{if(e.key==='Enter')renderCutroomItems()});$('cutroomItemGroup').onchange=renderCutroomItems;$('cutroomItemActive').onchange=renderCutroomItems;
+  $('cutroomVendorItemSearchBtn').onclick=renderCutroomVendorItems;$('cutroomVendorItemSearch').addEventListener('keydown',e=>{if(e.key==='Enter')renderCutroomVendorItems()});$('cutroomVendorFilter').onchange=renderCutroomVendorItems;
+  $('cutroomPriceSearchBtn').onclick=renderCutroomPrices;$('cutroomPriceSearch').addEventListener('keydown',e=>{if(e.key==='Enter')renderCutroomPrices()});
+  $('newCutroomItemBtn').onclick=()=>newCutroomRecord('cutroom_supply_items');$('newCutroomVendorItemBtn').onclick=()=>newCutroomRecord('cutroom_vendor_items');$('newCutroomVendorBtn').onclick=()=>newCutroomRecord('cutroom_vendors');$('newCutroomGroupBtn').onclick=()=>newCutroomRecord('cutroom_presentation_groups');
   $('familySearchBtn').onclick=()=>{pages.ShaftFamilyDB=0;loadFamilies()};$('familySearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('familySearchBtn').click()});$('xrefSearchBtn').onclick=()=>{pages.OEM_Shaft_XRef=0;loadXrefs()};$('xrefSearch').addEventListener('keydown',e=>{if(e.key==='Enter')$('xrefSearchBtn').click()});
   $('newHeadBtn').onclick=()=>openEditor('HeadDB',{},true); $('newSpecBtn').onclick=()=>openEditor('ClubSpecsDB',{},true); $('newShaftBtn').onclick=()=>openEditor('ShaftDB',{},true); $('newFamilyBtn').onclick=()=>openEditor('ShaftFamilyDB',{},true); $('newXrefBtn').onclick=()=>openEditor('OEM_Shaft_XRef',{},true); $('saveRecordBtn').onclick=saveRecord;
   $('headPrev').onclick=()=>{pages.HeadDB=Math.max(0,pages.HeadDB-1);loadHeads()};$('headNext').onclick=()=>{pages.HeadDB++;loadHeads()};
