@@ -247,11 +247,17 @@ function renderCutroomPrices(){
 }
 function renderReadOnlyTable(id,rows,cols){
   const el=$(id);el.innerHTML='';const h=document.createElement('thead'),tr=document.createElement('tr');cols.forEach(c=>{const th=document.createElement('th');th.textContent=c;tr.appendChild(th)});h.appendChild(tr);el.appendChild(h);
-  const b=document.createElement('tbody');rows.forEach(row=>{const r=document.createElement('tr');cols.forEach(c=>{const td=document.createElement('td');td.textContent=formatValue(c,CUTROOM_TABLES.has(table)?cutroomLabel(c,row[c]):row[c]);r.appendChild(td)});b.appendChild(r)});el.appendChild(b);
+  const b=document.createElement('tbody');rows.forEach(row=>{const r=document.createElement('tr');cols.forEach(c=>{const td=document.createElement('td');const v=CUTROOM_TABLES.has(table)?cutroomLabel(c,row[c]):row[c];td.textContent=formatValue(c,v);r.appendChild(td)});b.appendChild(r)});el.appendChild(b);
 }
 async function nextCutroomId(table,field,prefix,width=4){
-  const {data,error}=await db.from(table).select(field);if(error)throw error;
-  let max=0;(data||[]).forEach(r=>{const m=String(r[field]||'').match(new RegExp('^'+prefix+'(\\\\d+)$'));if(m)max=Math.max(max,Number(m[1]))});
+  const {data,error}=await db.from(table).select(field);
+  if(error) throw error;
+  let max=0;
+  const pattern=new RegExp('^'+prefix.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')+'(\\d+)$');
+  (data||[]).forEach(r=>{
+    const m=String(r[field]||'').match(pattern);
+    if(m) max=Math.max(max,Number(m[1]));
+  });
   return prefix+String(max+1).padStart(width,'0');
 }
 async function newCutroomRecord(table){
@@ -323,6 +329,11 @@ function fieldInput(field,value,isNew,table){
   let input;
   if(CUTROOM_TABLES.has(table) && CUTROOM_BOOL_FIELDS.has(field)){
     input=document.createElement('select');input.append(new Option('Yes','true'),new Option('No','false'));
+  } else if(table==='cutroom_supply_items' && field==='category'){
+    input=document.createElement('select');input.append(new Option('',''));
+    const categories=[...new Set(cutroomCache.items.map(i=>String(i.category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    categories.forEach(x=>input.append(new Option(x,x)));
+    if(value && !categories.includes(String(value))) input.append(new Option(`${value} (existing)`,value));
   } else if(table==='cutroom_supply_items' && field==='presentation_group_id'){
     input=document.createElement('select');input.append(new Option('',''));cutroomCache.groups.forEach(g=>input.append(new Option(g.group_name,g.presentation_group_id)));
   } else if(table==='cutroom_vendor_items' && field==='vendor_id'){
@@ -499,10 +510,27 @@ async function saveRecord(){
   }
   if(result.error){$('formErrors').textContent=result.error.message;return;}
   const savedTable=editState.table;
+  const wasNew=editState.isNew;
+  const savedRow={...row};
   if(savedTable==='HeadDB') rememberHeadID(row.HeadID);
   else if(savedTable==='ClubSpecsDB') rememberHeadID(row.HeadID);
   $('editDialog').close(); editState=null;
-  await loadHeads(); await loadSpecs(); await loadShafts(); await loadFamilies(); await loadXrefs(); if(CUTROOM_TABLES.has(savedTable)) await loadCutroom();
+  await loadHeads(); await loadSpecs(); await loadShafts(); await loadFamilies(); await loadXrefs();
+  if(CUTROOM_TABLES.has(savedTable)) await loadCutroom();
+  if(wasNew && savedTable==='cutroom_supply_items'){
+    const addVendor=confirm(`${savedRow.supply_item_id} saved successfully.\n\nAdd a vendor item for this supply item now?`);
+    if(addVendor){
+      try{
+        const vendorItemId=await nextCutroomId('cutroom_vendor_items','vendor_item_id','VIT-');
+        openEditor('cutroom_vendor_items',{
+          vendor_item_id:vendorItemId,
+          supply_item_id:savedRow.supply_item_id,
+          preferred_flag:true,
+          active_flag:true
+        },true);
+      }catch(e){alert(e.message||e)}
+    }
+  }
 }
 
 async function deactivateHead(row){

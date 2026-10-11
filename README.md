@@ -1,5 +1,15 @@
 # FIS Data Manager Phase 2C v0.5.0
 
+## v0.5.1 — Cut Room usability
+
+- Corrected automatic next-ID generation for `SUP-####` and `VIT-####`. Retired gaps are not reused; the next ID is highest existing numeric suffix + 1.
+- Supply Item `category` is now a controlled dropdown populated from categories already present in the live Cut Room master data.
+- After saving a new Supply Item, Data Manager offers to create its Vendor Item immediately and carries the new Supply Item ID forward.
+- Fixed the Price History read-only table renderer.
+- Improved Cut Room table display labels for related vendor, supply-item, and presentation-group values.
+
+No database migration is required for v0.5.1.
+
 ## v0.5.0 — Cut Room Supplies
 
 Adds authenticated maintenance for the existing Cut Room Supabase tables:
