@@ -41,7 +41,7 @@ const PAGE_SIZE = 100;
 const LAST_HEAD_KEY = 'fisDataManager.lastHeadID';
 
 const OEM_OPTIONS = [
-  ['Adams','ADM'],['Ben Hogan','HOG'],['Bridgestone','BSG'],['Callaway','CAL'],['Cleveland','CLE'],['Cobra','COB'],['Honma','HON'],['Kirkland','KIR'],['Macgregor','MAC'],['Maxfli','MAX'],['Miura','MIU'],['Mizuno','MIZ'],['Nicklaus','NIC'],['Nike','NIK'],['Ping','PNG'],['PXG','PXG'],['Sonartec','SON'],['Srixon','SRX'],['Takomo','TAK'],['TaylorMade','TM'],['Titleist','TIT'],['Tommy Armour','TOM'],['Tour Edge','TOU'],['Wilson','WIL'],['XXIO','XXIO'],['Yamaha','YAM']
+  ['Adams','ADM'],['Ben Hogan','HOG'],['Bettinardi','BET'],['Bridgestone','BSG'],['Callaway','CAL'],['Cleveland','CLE'],['Cobra','COB'],['Evnroll','EVN'],['Honma','HON'],['Kirkland','KIR'],['L.A.B. Golf','LAB'],['Macgregor','MAC'],['Maxfli','MAX'],['Miura','MIU'],['Mizuno','MIZ'],['Nicklaus','NIC'],['Nike','NIK'],['Odyssey','ODY'],['Ping','PNG'],['PXG','PXG'],['Scotty Cameron','SC'],['Sonartec','SON'],['Srixon','SRX'],['Takomo','TAK'],['TaylorMade','TM'],['Titleist','TIT'],['Tommy Armour','TOM'],['Tour Edge','TOU'],['Toulon Golf','TOU'],['Wilson','WIL'],['XXIO','XXIO'],['Yamaha','YAM']
 ];
 const OEM_CODE = Object.fromEntries(OEM_OPTIONS);
 const CONTROLLED_HEAD_FIELDS = {
