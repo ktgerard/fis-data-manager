@@ -846,8 +846,59 @@ async function applySpecMatrixFlag(headId){
   await runQualityAudit();
 }
 
+// Explicit, preview-first family reconciliation. Never changes family identities or XRefs.
+let familyRepairReview = new Map();
+let familyRepairBusy = false;
+function familyRepairTable(rows){
+  if(!rows.length)return '<div class="quality-section"><h3>Shaft family count / flag reconciliation</h3><p>All family counts and flags agree with the live ShaftDB records. No repair needed.</p></div>';
+  const body=rows.map(r=>`<tr><td>${esc(r.ShaftFamilyID)}</td><td>${r.StoredCount} → ${r.ActualCount}</td><td>${r.StoredDetailed} → ${r.ExpectedDetailed}</td><td>${r.StoredReference} → ${r.ExpectedReference}</td></tr>`).join('');
+  return `<div class="quality-section"><h3>Shaft family count / flag reconciliation (${rows.length})</h3><p>Preview only. Counts come from live ShaftDB rows; flags are 1/0 when the actual count is positive, otherwise 0/1. Reference-only families with zero shafts are preserved. Only these three metadata fields will change. No ShaftIDs, family IDs, or OEM XRefs will be modified.</p><div class="toolbar" style="margin:10px 0"><button id="repairFamilyCounts">Apply ${rows.length} reviewed family repair(s)</button></div><div class="table-wrap"><table><thead><tr><th>ShaftFamilyID</th><th>Count: stored → actual</th><th>Detailed: stored → expected</th><th>Reference-only: stored → expected</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+async function repairFamilyCounts(){
+  if(!session||familyRepairBusy||!familyRepairReview.size)return;
+  const proposed=[...familyRepairReview.values()];
+  if(!confirm(`Apply ${proposed.length} family count/flag repair(s)?\n\nThe app will recheck every affected family against live ShaftDB before writing. No other fields will change.`))return;
+  familyRepairBusy=true;
+  const btn=$('repairFamilyCounts');if(btn)btn.disabled=true;
+  let updated=0;
+  try{
+    // Recompute from fresh production data, not the cached audit preview.
+    const [families,shafts]=await Promise.all([
+      fetchAll('ShaftFamilyDB','ShaftFamilyID,ShaftDBRecordCount,HasDetailedShaftDBRecord,ReferenceOnlyFlag'),
+      fetchAll('ShaftDB','ShaftID,FamilyID')]);
+    const counts=new Map();shafts.forEach(x=>{if(x.FamilyID)counts.set(x.FamilyID,(counts.get(x.FamilyID)||0)+1)});
+    const current=new Map(families.map(f=>[f.ShaftFamilyID,f]));
+    const repairs=[];
+    for(const original of proposed){
+      const f=current.get(original.ShaftFamilyID);
+      if(!f)throw new Error(`Family no longer exists: ${original.ShaftFamilyID}`);
+      const n=counts.get(f.ShaftFamilyID)||0, d=n>0?1:0, r=n>0?0:1;
+      if(n!==original.ActualCount||d!==original.ExpectedDetailed||r!==original.ExpectedReference)
+        throw new Error(`Shaft data changed since preview for ${f.ShaftFamilyID}. Run the audit again.`);
+      if(Number(f.ShaftDBRecordCount)!==n||Number(f.HasDetailedShaftDBRecord)!==d||Number(f.ReferenceOnlyFlag)!==r)
+        repairs.push({id:f.ShaftFamilyID,count:n,detailed:d,reference:r,previous:f});
+    }
+    for(const item of repairs){
+      // Optimistic field guards prevent overwriting metadata changed after the fresh read.
+      const {data,error}=await db.from('ShaftFamilyDB').update({
+        ShaftDBRecordCount:item.count,HasDetailedShaftDBRecord:item.detailed,ReferenceOnlyFlag:item.reference
+      }).eq('ShaftFamilyID',item.id)
+        .eq('ShaftDBRecordCount',item.previous.ShaftDBRecordCount)
+        .eq('HasDetailedShaftDBRecord',item.previous.HasDetailedShaftDBRecord)
+        .eq('ReferenceOnlyFlag',item.previous.ReferenceOnlyFlag)
+        .select('ShaftFamilyID');
+      if(error)throw error;
+      if(!data||data.length!==1)throw new Error(`Family metadata changed during repair: ${item.id}`);
+      updated++;
+    }
+    alert(`Reconciled ${updated} family record(s). Running a fresh audit.`);
+  }catch(e){alert(`Reconciliation stopped after ${updated} update(s): ${e.message}\n\nRun the audit again before retrying.`)}
+  finally{familyRepairBusy=false;await runQualityAudit();}
+}
+
 async function runQualityAudit(){
   if(!session)return;
+  familyRepairReview=new Map();
   $('qualitySummary').textContent='Reading relational and completeness data…';$('qualityCards').innerHTML='';$('qualityDetails').innerHTML='';
   try{
     const [heads,specs,families,shafts,xrefs]=await Promise.all([
@@ -862,6 +913,11 @@ async function runQualityAudit(){
     const shaftOrphans=shafts.filter(x=>x.FamilyID && !familyIds.has(x.FamilyID));
     const actual=new Map();shafts.forEach(x=>{if(x.FamilyID)actual.set(x.FamilyID,(actual.get(x.FamilyID)||0)+1)});
     const mismatches=families.filter(f=>Number(f.ShaftDBRecordCount||0)!==(actual.get(f.ShaftFamilyID)||0)).map(f=>({ShaftFamilyID:f.ShaftFamilyID,StoredCount:f.ShaftDBRecordCount,ActualCount:actual.get(f.ShaftFamilyID)||0}));
+    const familyRepairs=families.map(f=>{
+      const n=actual.get(f.ShaftFamilyID)||0,d=n>0?1:0,r=n>0?0:1;
+      return {ShaftFamilyID:f.ShaftFamilyID,StoredCount:f.ShaftDBRecordCount,ActualCount:n,StoredDetailed:f.HasDetailedShaftDBRecord,ExpectedDetailed:d,StoredReference:f.ReferenceOnlyFlag,ExpectedReference:r};
+    }).filter(x=>Number(x.StoredCount)!==x.ActualCount||Number(x.StoredDetailed)!==x.ExpectedDetailed||Number(x.StoredReference)!==x.ExpectedReference);
+    familyRepairReview=new Map(familyRepairs.map(x=>[x.ShaftFamilyID,x]));
     const dupMap=new Map();xrefs.forEach(x=>{const k=`${x.HeadID}\u0001${x.ShaftFamilyID}`;const a=dupMap.get(k)||[];a.push(x.XRefID);dupMap.set(k,a)});
     const duplicates=[...dupMap.entries()].filter(([,a])=>a.length>1).map(([k,a])=>{const [HeadID,ShaftFamilyID]=k.split('\u0001');return {HeadID,ShaftFamilyID,Count:a.length,XRefIDs:a.join(', ')};});
     const specsByHead=new Map(); specs.forEach(s=>{const a=specsByHead.get(s.HeadID)||[];a.push(s);specsByHead.set(s.HeadID,a)});
@@ -893,9 +949,11 @@ async function runQualityAudit(){
       qualityTable('Orphaned XRef families','OEM shaft relationships whose ShaftFamilyID is absent from ShaftFamilyDB.',orphanFamily,['XRefID','HeadID','ShaftFamilyID'])+
       qualityTable('Orphaned ShaftDB families','Detailed shaft rows whose FamilyID is absent from ShaftFamilyDB.',shaftOrphans,['ShaftID','FamilyID'])+
       qualityTable('Shaft family count mismatches','Stored ShaftDBRecordCount compared with the live detailed-shaft count.',mismatches,['ShaftFamilyID','StoredCount','ActualCount'])+
+      familyRepairTable(familyRepairs)+
       qualityTable('Duplicate Head + Shaft Family relationships','Multiple XRef rows for the same HeadID and ShaftFamilyID; review rather than auto-delete.',duplicates,['HeadID','ShaftFamilyID','Count','XRefIDs'])+
       specMatrixTable(matrixRecommendations)+
       completenessTable(missingScore);
+    if($('repairFamilyCounts'))$('repairFamilyCounts').addEventListener('click',repairFamilyCounts);
     $('qualityDetails').querySelectorAll('.apply-matrix').forEach(b=>b.addEventListener('click',()=>applySpecMatrixFlag(b.dataset.headid)));
     $('qualityDetails').querySelectorAll('.apply-score').forEach(b=>b.addEventListener('click',()=>applyCompletenessScore(b.dataset.headid)));
     if($('applyAllScores')) $('applyAllScores').addEventListener('click',applyAllCompletenessScores);
