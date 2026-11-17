@@ -280,11 +280,10 @@ async function deactivateCutroom(table,row){
 function renderTable(id,rows,cols,table){
   const el=$(id); el.innerHTML='';
   const thead=document.createElement('thead'), tr=document.createElement('tr');
-  [...cols,'Actions'].forEach(c=>{const th=document.createElement('th');th.textContent=c;tr.appendChild(th)}); thead.appendChild(tr);el.appendChild(thead);
+  ['Actions',...cols].forEach(c=>{const th=document.createElement('th');th.textContent=c;tr.appendChild(th)}); thead.appendChild(tr);el.appendChild(thead);
   const tb=document.createElement('tbody');
   rows.forEach(row=>{
     const r=document.createElement('tr');
-    cols.forEach(c=>{const td=document.createElement('td');td.textContent=formatValue(c,row[c]);r.appendChild(td)});
     const td=document.createElement('td'), a=document.createElement('div');a.className='actions';
     const edit=document.createElement('button');edit.textContent='Edit';edit.onclick=()=>openEditor(table,row,false);a.appendChild(edit);
     if(table==='HeadDB'){
@@ -307,7 +306,9 @@ function renderTable(id,rows,cols,table){
         const deact=document.createElement('button');deact.textContent='Deactivate';deact.className='danger';deact.onclick=()=>deactivateCutroom(table,row);a.appendChild(deact);
       }
     }
-    td.appendChild(a);r.appendChild(td);tb.appendChild(r);
+    td.appendChild(a);r.appendChild(td);
+    cols.forEach(c=>{const cell=document.createElement('td');cell.textContent=formatValue(c,row[c]);r.appendChild(cell)});
+    tb.appendChild(r);
   }); el.appendChild(tb);
 }
 function formatValue(field,v){if(v==null)return '';if((field==='HoselSize'||field==='HoselSizeDefault')&&v!=='')return Number(v).toFixed(3);if(CUTROOM_BOOL_FIELDS.has(field))return v===true||String(v)==='true'?'Yes':'No';if(field==='current_price'||field==='unit_price')return Number(v).toLocaleString(undefined,{style:'currency',currency:'USD'});return String(v);}

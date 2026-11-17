@@ -7,3 +7,8 @@
 .cutroom-view{display:none}
 .cutroom-view.active{display:block}
 .readonly-note{color:#667085;font-size:.9rem}
+
+/* Keep row actions visible when scrolling horizontally. */
+.table-wrap table:has(.actions) th:first-child{left:0;z-index:3}
+.table-wrap table:has(.actions) td:first-child{position:sticky;left:0;z-index:2;background:#fff}
+.table-wrap table:has(.actions) tr:hover td:first-child{background:#f8fbfd}
