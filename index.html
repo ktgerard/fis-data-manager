@@ -36,6 +36,7 @@
     <button class="tab" data-tab="families">Shaft Families</button>
     <button class="tab" data-tab="xref">OEM Shaft XRef</button>
     <button class="tab" data-tab="cutroom">Cut Room Supplies</button>
+    <button class="tab" data-tab="issues">Data Issues</button>
     <button class="tab" data-tab="quality">Data Quality</button>
     <button class="tab" data-tab="import">CSV Import</button>
     <button class="tab" data-tab="backup">Backup / Export</button>
@@ -145,6 +146,7 @@
     </div>
   </section>
 
+  <section id="issues" class="tab-panel"><h2>Data Issues</h2><div class="toolbar"><select id="diStatus"><option value="">All statuses</option><option selected>Open</option><option>In Review</option><option>Resolved</option><option>Dismissed</option></select><select id="diType"><option value="">All types</option><option>Missing Head</option><option>Suspect Specs</option></select><input id="diOEM" placeholder="OEM (exact)"><button id="diRefresh">Refresh</button><button id="diExport">Export filtered CSV</button></div><p id="diMessage" role="status"></p><div id="diRows"></div></section>
   <section id="quality" class="tab-panel">
     <div class="toolbar"><button id="runQualityBtn">Run data quality audit</button></div>
     <div id="qualitySummary" class="summary">Validate relationships, preview and repair family counts/flags, and apply reviewed completeness scores and SpecMatrixCompleteFlag repairs individually or as controlled batches.</div>
@@ -202,6 +204,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js"></script>
+<script src="app.js"></script><script src="issues.js"></script>
 </body>
 </html>
